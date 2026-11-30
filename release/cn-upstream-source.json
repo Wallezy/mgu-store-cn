@@ -1,10 +1,51 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "624a130daa2372cbc85bf82fcb7d3a4769a04df4",
-  "scope": "Reviewed runtime and release-tool performance updates",
+  "commit": "ab93f93c4316b3db966778f532e422df608ec97c",
+  "scope": "Reviewed published component updates with CN compatibility adaptations",
+  "components": {
+    "robertn_store": {
+      "version": "0.9.53",
+      "upstreamVersion": "0.9.48",
+      "cnRevision": 1
+    },
+    "mgu-updater": {
+      "version": "0.8.67",
+      "upstreamVersion": "0.8.65",
+      "cnRevision": 1
+    },
+    "mgu-deploy": {
+      "version": "0.8.34",
+      "upstreamVersion": "0.8.33",
+      "cnRevision": 1
+    },
+    "mgu-render": {
+      "version": "0.6.31",
+      "upstreamVersion": "0.6.29",
+      "cnRevision": 1
+    },
+    "mgu-uplink": {
+      "version": "0.7.20",
+      "upstreamVersion": "0.7.19",
+      "cnRevision": 1
+    },
+    "app-privacy": {
+      "version": "1.7.8",
+      "upstreamVersion": "1.7.7",
+      "cnRevision": 1
+    }
+  },
+  "pathSources": {
+    "apps/robertn_store": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
+    "native/mgu-updater": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
+    "deploy": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
+    "native/app-privacy": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
+    "native/mgu-render": "ab93f93c4316b3db966778f532e422df608ec97c",
+    "native/mgu-uplink": "ab93f93c4316b3db966778f532e422df608ec97c"
+  },
   "excluded": [
-    "external-statistics"
+    "external-statistics",
+    "unreleased-phone-management-page"
   ],
   "preserved": [
     "CN distribution source policy",

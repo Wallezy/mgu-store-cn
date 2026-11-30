@@ -1,6 +1,15 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.53",
+      "changes": [
+        "加快商店启动与列表滚动，降低字体和图标的内存占用。",
+        "保留清晰中文标题、作者署名和更新说明。"
+      ],
+      "upstreamVersion": "0.9.48",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.52",
       "changes": [
         "降低内存占用，改善列表滚动与图标加载速度。",
@@ -102,6 +111,15 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.67",
+      "changes": [
+        "降低下载、构建与后台检查的资源占用。",
+        "完善取消下载后的清理，保留国内源与更新恢复。"
+      ],
+      "upstreamVersion": "0.8.65",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.66",
       "changes": [
@@ -207,6 +225,14 @@
   ],
   "mgu-deploy": [
     {
+      "version": "0.8.34",
+      "changes": [
+        "优化安装与恢复过程，降低后台资源占用和写盘开销。"
+      ],
+      "upstreamVersion": "0.8.33",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.33",
       "changes": [
         "降低安装与备份的内存和写盘开销，完善批量移除恢复。"
@@ -287,6 +313,15 @@
   ],
   "mgu-render": [
     {
+      "version": "0.6.31",
+      "changes": [
+        "改善重启和页面切换后的渲染稳定性。",
+        "降低中文字体的显存及后台资源占用。"
+      ],
+      "upstreamVersion": "0.6.29",
+      "cnRevision": 1
+    },
+    {
       "version": "0.6.30",
       "changes": [
         "降低空闲资源占用，改善字体与画面资源回收。"
@@ -363,6 +398,15 @@
   ],
   "mgu-uplink": [
     {
+      "version": "0.7.20",
+      "changes": [
+        "改善 iPhone 热点、Wi-Fi 扫描与自动连接的稳定性。",
+        "优化连接恢复、设置保存和后台资源占用。"
+      ],
+      "upstreamVersion": "0.7.19",
+      "cnRevision": 1
+    },
+    {
       "version": "0.7.17",
       "changes": [
         "降低后台轮询开销，完善设备移除与无线连接失败后的状态保留。"
@@ -397,6 +441,14 @@
     }
   ],
   "app-privacy": [
+    {
+      "version": "1.7.8",
+      "changes": [
+        "完善应用脚本检查与安全写入，降低启动校验开销。"
+      ],
+      "upstreamVersion": "1.7.7",
+      "cnRevision": 1
+    },
     {
       "version": "1.7.7",
       "changes": [

@@ -36,7 +36,8 @@ package main
 //	               sends; refused means legacy framing
 //	CARRIER_CHECK  0xc0/0x45: 0x04 means Personal Hotspot is sharing; polled
 //	               up to 10 times, 500 ms apart, before frames flow, then
-//	               every second to report the hotspot's state
+//	               every second during bring-up (every 5 s once data flows
+//	               with carrier on)
 //	CLEAR_HALT     on both bulk endpoints, before frames flow
 //	TX             one raw Ethernet frame per transfer, no padding, no
 //	               zero-length packet
@@ -64,15 +65,16 @@ import (
 )
 
 const (
-	iphethGetMAC      = 0x00
-	iphethEnableNCM   = 0x04
-	iphethCarrier     = 0x45
-	iphethCarrierOn   = 0x04
-	iphethRx          = 65536
-	iphethRxTimeout   = 1000         // ms
-	iphethNCMMin      = nth16Len + 8 // NTH16 and the NDP16 header
-	iphethNDPMaxDPE   = 22
-	iphethCarrierPoll = time.Second
+	iphethGetMAC            = 0x00
+	iphethEnableNCM         = 0x04
+	iphethCarrier           = 0x45
+	iphethCarrierOn         = 0x04
+	iphethRx                = 65536
+	iphethRxTimeout         = 1000         // ms
+	iphethNCMMin            = nth16Len + 8 // NTH16 and the NDP16 header
+	iphethNDPMaxDPE         = 22
+	iphethCarrierPoll       = time.Second
+	iphethCarrierPollSteady = 5 * time.Second
 
 	// iphoneCarrierTries CARRIER_CHECK polls, iphoneCarrierWait apart,
 	// before frames flow.
@@ -261,12 +263,7 @@ func claimHotspot(sysName string, config int) (*usbDevice, usbDeviceInfo, netFun
 // appleDevice re-reads the device at sysName, whose configuration changes
 // as it is set up again.
 func appleDevice(sysName string) (usbDeviceInfo, bool) {
-	for _, info := range scanUSBDevices() {
-		if info.sysName == sysName {
-			return info, true
-		}
-	}
-	return usbDeviceInfo{}, false
+	return readUSBDevice(sysName)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -372,7 +369,8 @@ func (f *iphethFramer) background(stop <-chan struct{}, fail func(error)) {
 			<-ended
 		}()
 	}
-	t := time.NewTicker(iphethCarrierPoll)
+	poll := iphethCarrierPoll
+	t := time.NewTicker(poll)
 	defer t.Stop()
 	buf := make([]byte, 64)
 	var trustedAt time.Time
@@ -418,6 +416,14 @@ func (f *iphethFramer) background(stop <-chan struct{}, fail func(error)) {
 				logf("iPhone: Personal Hotspot carrier off")
 				setLinkNote("Personal Hotspot is off")
 			}
+		}
+		wantPoll := iphethCarrierPoll
+		if dataSeen && state == 1 {
+			wantPoll = iphethCarrierPollSteady
+		}
+		if wantPoll != poll {
+			poll = wantPoll
+			t.Reset(poll)
 		}
 	}
 }

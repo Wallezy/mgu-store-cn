@@ -49,17 +49,19 @@ const (
 
 // Replaced by tests.
 var (
-	wifiEvery      = 2 * time.Second  // the provider looks at the supplicant this often
-	joinTimeout    = 40 * time.Second // a connect request that has not joined by then failed
-	scanShown      = 8 * time.Second  // a scan request shows "scanning" this long
-	wifiDropAfter  = 6 * time.Second  // a link ends once the network is gone this long
-	wifiRecheck    = 10 * time.Second // an interface the stock system uses is looked at again after this
-	wifiOwnRecheck = 20 * time.Second // while the provider has the interface, the stock system's use is looked at this often
-	wifiRetry      = 30 * time.Second // after a failure to take the interface or run the supplicant; doubles each time
-	wifiStable     = 2 * time.Minute  // a supplicant running this long ends a run of failures
-	wifiRetake     = 60 * time.Second // after giving the interface back, not taken again before this; doubles each time
-	wifiRetakeMax  = 8 * time.Minute
-	wifiHeld       = 10 * time.Minute // holding the interface this long ends a run of give-backs
+	wifiEvery         = 2 * time.Second  // the provider looks at the supplicant this often
+	joinTimeout       = 40 * time.Second // a connect request that has not joined by then failed
+	scanShown         = 8 * time.Second  // a scan request shows "scanning" this long
+	wifiDropAfter     = 6 * time.Second  // a link ends once the network is gone this long
+	wifiRecheck       = 10 * time.Second // an interface the stock system uses is looked at again after this
+	wifiOwnRecheck    = 20 * time.Second // while the provider has the interface, the stock system's use is looked at this often
+	wifiRetry         = 30 * time.Second // after a failure to take the interface or run the supplicant; doubles each time
+	wifiStable        = 2 * time.Minute  // a supplicant running this long ends a run of failures
+	wifiRetake        = 60 * time.Second // after giving the interface back, not taken again before this; doubles each time
+	wifiRetakeMax     = 8 * time.Minute
+	wifiHeld         = 10 * time.Minute // holding the interface this long ends a run of give-backs
+	signalHysteresis = 3                // dBm change required to republish st.Signal before signalRefresh
+	signalRefresh    = 15 * time.Second // periodic st.Signal republish interval for smaller changes
 )
 
 // wifiMaxFails failures in a row stop the provider (link "failed") until
@@ -205,6 +207,7 @@ type wifiProvider struct {
 	owned     bool // the radio and the interface are ours
 	ownedIdx  int  // the interface's index when taken
 	st        wifiStatus
+	sigAt     time.Time // when st.Signal was last published
 	joining   string
 	joinNew   bool // joining a network that was not saved
 	joinLimit bool // the join keeps to 2.4 GHz
@@ -229,7 +232,8 @@ func newWiFiProvider(c config, bin string) *wifiProvider {
 	car := newCarSupplicant(carIfname, c.wpaConf(), c.wpaCtrl())
 	return &wifiProvider{
 		ownIf: c.WiFiIf, carIf: carIfname, bcmdhd: "/sys/module/bcmdhd",
-		proj: newProjection(), groupFreq: car.groupFreq, freqs: map[string]int{}, bands: map[string]int{}, dropped: map[string]bool{},
+		proj: newProjection(), groupFreq: car.groupFreq, freqs: map[string]int{},
+		bands: map[string]int{}, dropped: map[string]bool{},
 		auto:  newAutoScan(c.wifiFreqsFile()),
 		iface: c.WiFiIf, sys: sysClassNet, proc: "/proc", record: c.wifiFile(), linkUp: wifiLinkUp,
 		iftype: nl80211Iftype, dbusHas: dbusSupplicantHas, connmanConf: "/etc/connman/main.conf",
@@ -751,6 +755,23 @@ func (p *wifiProvider) publish(st wifiStatus) {
 		st.Error = &msg
 	}
 	old := p.st
+	if st.Signal != nil && old.Signal != nil && st.SSID == old.SSID &&
+		(st.Link == "connected" || st.Link == "online") && (old.Link == "connected" || old.Link == "online") {
+		diff := *st.Signal - *old.Signal
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff < signalHysteresis && !p.sigAt.IsZero() && time.Since(p.sigAt) < signalRefresh {
+			sig := *old.Signal
+			st.Signal = &sig
+		} else {
+			p.sigAt = time.Now()
+		}
+	} else if st.Signal != nil {
+		p.sigAt = time.Now()
+	} else {
+		p.sigAt = time.Time{}
+	}
 	p.st = st
 	p.mu.Unlock()
 	if reflect.DeepEqual(old, st) {

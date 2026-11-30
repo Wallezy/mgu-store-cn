@@ -130,17 +130,29 @@ func (s *carSupplicant) ifaceProps() (map[string]any, error) {
 func (s *carSupplicant) bssProps(b objPath) (map[string]any, error) {
 	if s.inTick && s.tickBSS != nil {
 		if bm, ok := s.tickBSS[b]; ok {
+			if bm == nil {
+				return nil, errors.New("D-Bus: BSS unavailable this tick")
+			}
 			return bm, nil
 		}
 	}
 	bm, err := s.getAll(b, wpaDBusBSS)
-	if err == nil && s.inTick {
+	if err != nil {
+		if s.inTick {
+			if s.tickBSS == nil {
+				s.tickBSS = map[objPath]map[string]any{}
+			}
+			s.tickBSS[b] = nil
+		}
+		return nil, err
+	}
+	if s.inTick {
 		if s.tickBSS == nil {
 			s.tickBSS = map[objPath]map[string]any{}
 		}
 		s.tickBSS[b] = bm
 	}
-	return bm, err
+	return bm, nil
 }
 
 // call is one method call on the car's supplicant, over a connection kept
@@ -505,32 +517,27 @@ func (s *carSupplicant) signal() (int, bool) {
 }
 
 // freq is the frequency (MHz) of the access point the interface is on, 0
-// none or not known: CurrentBSS (reused from the tick's interface properties
-// when available), then that BSS's Frequency with the call's timeout.
+// none or not known: CurrentBSS and its Frequency from cached interface/BSS
+// properties when available.
 func (s *carSupplicant) freq() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.path == "" {
 		return 0
 	}
-	var bss objPath
-	if s.inTick && s.tickProps != nil {
-		bss, _ = prop[objPath](s.tickProps, "CurrentBSS")
-	} else {
-		v, err := s.getProp(s.path, wpaDBusIface, "CurrentBSS")
-		if err != nil {
-			return 0
-		}
-		bss, _ = v.(objPath)
-	}
-	if bss == "" || bss == "/" {
-		return 0
-	}
-	v, err := s.getProp(bss, wpaDBusBSS, "Frequency")
-	f, _ := v.(uint16)
+	m, err := s.ifaceProps()
 	if err != nil {
 		return 0
 	}
+	bss, _ := prop[objPath](m, "CurrentBSS")
+	if bss == "" || bss == "/" {
+		return 0
+	}
+	bm, err := s.bssProps(bss)
+	if err != nil {
+		return 0
+	}
+	f, _ := prop[uint16](bm, "Frequency")
 	return int(f)
 }
 
@@ -686,11 +693,11 @@ func (s *carSupplicant) networks() ([]wifiNetwork, []string, map[string]int) {
 			}
 		}
 	}
-	nets := bestNetworks(rows)
+	nets, bands := bestNetworksWithBands(rows)
 	for i := range nets {
 		nets[i].Saved = have[nets[i].SSID]
 	}
-	return nets, names, bandsOf(rows)
+	return nets, names, bands
 }
 
 // limited is the saved networks joined on 2.4 GHz only.
@@ -1199,11 +1206,7 @@ func (s *carSupplicant) writeSaved(nets []savedNet) error {
 		}
 		fmt.Fprintf(&b, "\tpriority=%d\n}\n", n.priority)
 	}
-	tmp := s.conf + ".tmp"
-	if err := os.WriteFile(tmp, b.Bytes(), 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, s.conf); err != nil {
+	if err := writeFileDurable(s.conf, b.Bytes(), 0600); err != nil {
 		return err
 	}
 	s.confCache.invalidate()

@@ -255,11 +255,15 @@ all.filter((l) => l.drawn !== false).forEach((l) => {
         eq(Array.from(v).filter((ch) => !f.glyphs[ch.codePointAt(0)]), [], `release/texts/${l.code}.json: ${id} ${k} drawn whole`);
     })));
 });
-// Each glyph atlas has a bounded texture; all Store language resources fit the global budget.
+// mgu-render's glyph pages (src/gfx.c gfx_atlas): two 1024-px columns of 1024 rows for standard atlases,
+// and single 1024-px columns (rounded up to 64-px NPOT height, up to 4096 rows per atlas, 256 textures,
+// 64 MB total) for taller CJK atlases. Inter's atlases and any language's fit inside a strict two-column
+// 4096-row shelf check, including a switch between two of the largest (Chinese, Japanese, Korean).
+const interMeta = JSON.parse(fs.readFileSync(path.join(TREE, 'fonts', 'inter.json'), 'utf8'));
 const atlasSets = (m) => m.sizes || [].concat(...Object.keys(m.faces).map((k) => m.faces[k].sizes));
 const interByFace = {
-    regular: require(path.join(SRC, 'font_regular.js')).sizes,
-    semibold: require(path.join(SRC, 'font_semibold.js')).sizes
+    regular: interMeta.faces.regular.sizes,
+    semibold: interMeta.faces.semibold.sizes
 };
 const rows = (m) => {
     if (m.sizes) {
@@ -293,8 +297,9 @@ const ownRows = (name) => {
 };
 const langFonts = Array.from(new Set(all.map((l) => l.font).filter(Boolean)));
 langFonts.forEach(ownRows);
+ownRows('inter');
 const CJK = ['chinese', 'chinese-tc', 'japanese', 'korean'];
-const resourceAtlases = ['font_regular.js', 'font_semibold.js'].reduce((a, f) => a.concat(atlasSets(require(path.join(SRC, f)))), []);
+const resourceAtlases = atlasSets(interMeta);
 langFonts.forEach((name) => resourceAtlases.push(...atlasSets(JSON.parse(fs.readFileSync(path.join(TREE, 'fonts', `${name}.json`), 'utf8')))));
 ok(resourceAtlases.every((a) => a.atlasW <= 1024 && a.atlasH <= 4096), 'every font texture fits the renderer size limits');
 ok(resourceAtlases.reduce((n, a) => n + a.atlasW * a.atlasH, 0) < 64 * 1024 * 1024, 'all Store language fonts fit the shared glyph memory bound');
