@@ -1835,7 +1835,7 @@ function checkApps(appsDirs, log) {
                 }
                 checked += 1;
                 walkFiles(staged, []).filter((f) => f.endsWith('.js')).forEach(scanScript);
-                if (isManifestTree && Array.isArray(manifest.modules)) {
+                if (isManifestTree && manifest && Array.isArray(manifest.modules)) {
                     manifest.modules.forEach((rel) => {
                         const script = path.join(appDir, rel);
                         if (fs.existsSync(script) && script.endsWith('.js')) {

@@ -52,6 +52,7 @@
     "CN contributor display",
     "Chinese title atlas",
     "release notes",
-    "read-only edition checks"
+    "read-only edition checks",
+    "legacy package-tree privacy checks without an mgu-app manifest"
   ]
 }
