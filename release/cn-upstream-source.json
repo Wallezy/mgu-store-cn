@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "ab93f93c4316b3db966778f532e422df608ec97c",
+  "commit": "92de68eb324bbfea0ea0ce6c592e94129d29a341",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
@@ -15,8 +15,8 @@
       "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.34",
-      "upstreamVersion": "0.8.33",
+      "version": "0.8.37",
+      "upstreamVersion": "0.8.36",
       "cnRevision": 1
     },
     "mgu-render": {
@@ -25,8 +25,8 @@
       "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.20",
-      "upstreamVersion": "0.7.19",
+      "version": "0.7.21",
+      "upstreamVersion": "0.7.20",
       "cnRevision": 1
     },
     "app-privacy": {
@@ -38,10 +38,10 @@
   "pathSources": {
     "apps/robertn_store": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
     "native/mgu-updater": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
-    "deploy": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
+    "deploy": "92de68eb324bbfea0ea0ce6c592e94129d29a341",
     "native/app-privacy": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
     "native/mgu-render": "ab93f93c4316b3db966778f532e422df608ec97c",
-    "native/mgu-uplink": "ab93f93c4316b3db966778f532e422df608ec97c"
+    "native/mgu-uplink": "92de68eb324bbfea0ea0ce6c592e94129d29a341"
   },
   "excluded": [
     "external-statistics",
