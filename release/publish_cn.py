@@ -16,6 +16,7 @@ import urllib.parse
 import prepare_cn as P
 import promote_cn as C
 import publication_transport as T
+import local_retention as L
 
 DESTINATIONS = {"stable": "oss://walle-mgu/mgu/cn/",
                 "beta": "oss://walle-mgu/mgu/cn/beta/"}
@@ -406,6 +407,8 @@ def main():
         P.write_json(work / "result.json", result)
         P.write_json(args.work_dir / ("latest-" + args.channel + "-" + ("success" if args.publish else "prepared") + ".json"),
                      dict(result, work_dir=str(work)))
+        if args.publish and L.accepted(result):
+            L.after_publication(args.work_dir, C.snapshot)
         print(json.dumps({"status": result["status"], "channel": args.channel, "result": str(work / "result.json")}))
     except (OSError, ValueError, KeyError, RuntimeError, P.tarfile.TarError, subprocess.TimeoutExpired) as error:
         if work is not None and not (work / "result.json").exists():

@@ -107,6 +107,27 @@ explicit audit. B replication is asynchronous and does not delay completion;
 record its observed status separately. Source checks, reproducible builds and
 exact-commit CI are still required.
 
+## Local release retention
+
+After a publicly accepted publication, `release/local_retention.py` retains
+two distinct complete successful snapshots per channel and snapshots pinned by
+the publisher's latest pointers. Their full manifests and payloads are validated
+before local cleanup. A prior snapshot without another complete retained copy
+stays available for rollback.
+
+Successful runs retain catalogs, source identities, CI, transport receipts,
+logs and a size/SHA-256 deletion journal. Temporary payload copies and older
+successful snapshots' payloads are removed. Failed, prepared, pending and
+unfinished runs remain available for recovery. Cleanup failure is recorded
+separately and does not change an accepted publication into a failed one.
+Remote resources and vehicle files are outside this cleanup scope.
+
+The periodic public audit keeps its two latest successful full local snapshots
+and cache objects referenced by current verified receipts. Failed audit evidence
+is retained. Complete download, hash, dependency and rollback checks execute
+before retention; a pruned historical local snapshot requires its payloads to be
+restored before reuse.
+
 ## Self-hosted download entry
 
 Configure `release/publication_transport.py` with a private
