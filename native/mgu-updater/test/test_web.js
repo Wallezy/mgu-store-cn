@@ -357,7 +357,6 @@ test('the Store\'s other requests: only their own fields', () => {
         [{ op: 'rollback', id: 'doom' }, { op: 'rollback', id: 'doom' }],
         [{ op: 'setup', id: 'mgu-render' }, { op: 'setup', id: 'mgu-render' }],
         [{ op: 'safe-mode-off' }, { op: 'safe-mode-off' }],
-        [{ op: 'stats', on: false }, { op: 'stats', on: false }],
         [{ op: 'wifi-enable', on: true }, { op: 'wifi-enable', on: true }],
         [{ op: 'wifi-5ghz', on: false }, { op: 'wifi-5ghz', on: false }],
         [{ op: 'wifi-scan' }, { op: 'wifi-scan' }],
@@ -384,7 +383,7 @@ test('requests the page cannot make are refused before the updater', () => {
     const bad = [
         { op: 'web', enable: false }, { op: 'reboot' }, { op: 'install' }, { op: 'install', id: 5 }, { op: 'uninstall', id: 'a', tools: 'b' },
         { op: 'uninstall', id: 'a', tools: [1] }, { op: 'wifi-connect', ssid: 5 }, { op: 'wifi-connect', ssid: 'n', psk: 'x'.repeat(64) },
-        { op: 'wifi-enable' }, { op: 'stats', on: 'yes' }, { op: 'uplink-prefer', kind: 1 }, { op: 'logs', unit: 'mgu-uplink' },
+        { op: 'wifi-enable' }, { op: 'stats', on: 'yes' }, { op: 'stats', on: true }, { op: 'stats', on: false }, { op: 'uplink-prefer', kind: 1 }, { op: 'logs', unit: 'mgu-uplink' },
         { op: 'source-probe' },
         { op: 'source-add', type: 'github', repo: 'a/b', channel: 3 },
         { op: 'source-add', type: 'https' },
