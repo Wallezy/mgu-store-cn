@@ -370,7 +370,13 @@ function connect(job, target, cb) {
 }
 
 function get(job, url, headers, hops, from, validator, finish) {
-    const target = new URL(url);
+    let target;
+    try {
+        target = new URL(url);
+    } catch (e) {
+        finish({ error: `a malformed URL: ${String(url).slice(0, 200)}` });
+        return;
+    }
     if (job.denyGithub && cnSources.isGithubUrl(url)) {
         finish({ error: 'GitHub downloads are disabled in the CN distribution' });
         return;

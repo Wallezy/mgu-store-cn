@@ -57,10 +57,11 @@ def download(url, output):
     url = T.storage_url(url)
     output.parent.mkdir(parents=True, exist_ok=True)
     headers = output.with_name(output.name + ".headers")
-    # The catalog now includes optional browser/Steam runtimes up to 512 MiB.
-    # Keep metadata requests short; allow slow but progressing public package
-    # transfers while still enforcing MAX_FILE and the caller's full SHA-256.
-    transfer_timeout = 1800 if "/packages/" in urllib.parse.urlsplit(url).path else 180
+    # Packages and corresponding-source archives can be large. Metadata keeps
+    # a short deadline; payload transfers retain size, idle and hash checks.
+    resource = urllib.parse.urlsplit(url).path
+    payload = "/packages/" in resource or ("/source/" in resource and resource.endswith(".tar.gz"))
+    transfer_timeout = 1800 if payload else 180
     p = subprocess.run(["curl", "--silent", "--show-error", "--proto", "=https",
                         "--connect-timeout", "15", "--max-time", str(transfer_timeout),
                         "--speed-time", "60", "--speed-limit", "1024",

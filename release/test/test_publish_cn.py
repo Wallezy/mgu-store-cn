@@ -55,6 +55,23 @@ class PublicationTests(F.PreparationTests):
         super().setUp()
         U._CI_RESPONSES.clear()
 
+    def test_large_source_archive_has_payload_budget_and_metadata_stays_bounded(self):
+        for rel, budget in [("idrive-apps/source/" + "a" * 40 + ".tar.gz", 1800),
+                            ("idrive-apps/packages/hash/app.tgz", 1800),
+                            ("idrive-apps/catalog.json", 180),
+                            ("cn-manifest.json", 180)]:
+            target = self.root / "download"
+            def request(args, **kwargs):
+                pathlib.Path(args[args.index("--dump-header") + 1]).write_text(
+                    "HTTP/1.1 200 OK\r\nCache-Control: immutable\r\n")
+                self.assertEqual(args[args.index("--max-time") + 1], str(budget))
+                self.assertEqual(kwargs["timeout"], budget + 10)
+                self.assertEqual(args[args.index("--speed-time") + 1], "60")
+                self.assertEqual(args[args.index("--max-filesize") + 1], str(P.MAX_FILE))
+                return mock.Mock(returncode=0, stdout="200")
+            with mock.patch.object(U.subprocess, "run", side_effect=request):
+                self.assertEqual(U.download(P.BASES["stable"] + rel, target)["cache-control"], "immutable")
+
     def test_parallel_verification_preserves_all_checks_and_joins_failures(self):
         barrier = threading.Barrier(4)
         completed = []

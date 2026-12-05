@@ -1,32 +1,32 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "92de68eb324bbfea0ea0ce6c592e94129d29a341",
+  "commit": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
-      "version": "0.9.53",
-      "upstreamVersion": "0.9.48",
+      "version": "0.9.54",
+      "upstreamVersion": "0.9.51",
       "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.67",
-      "upstreamVersion": "0.8.65",
+      "version": "0.8.68",
+      "upstreamVersion": "0.8.67",
       "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.37",
-      "upstreamVersion": "0.8.36",
+      "version": "0.8.39",
+      "upstreamVersion": "0.8.38",
       "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.6.31",
-      "upstreamVersion": "0.6.29",
+      "version": "0.6.32",
+      "upstreamVersion": "0.6.31",
       "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.21",
-      "upstreamVersion": "0.7.20",
+      "version": "0.7.22",
+      "upstreamVersion": "0.7.21",
       "cnRevision": 1
     },
     "app-privacy": {
@@ -36,16 +36,16 @@
     }
   },
   "pathSources": {
-    "apps/robertn_store": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
-    "native/mgu-updater": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
-    "deploy": "92de68eb324bbfea0ea0ce6c592e94129d29a341",
+    "apps/robertn_store": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
+    "native/mgu-updater": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
+    "deploy": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
     "native/app-privacy": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
-    "native/mgu-render": "ab93f93c4316b3db966778f532e422df608ec97c",
-    "native/mgu-uplink": "92de68eb324bbfea0ea0ce6c592e94129d29a341"
+    "native/mgu-render": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
+    "native/mgu-uplink": "419bbcaf59c155ea04cf2170a672c597c5fda35f"
   },
   "excluded": [
     "external-statistics",
-    "unreleased-phone-management-page"
+    "experimental-cancel-hold-xdrive-shortcut"
   ],
   "preserved": [
     "CN distribution source policy",

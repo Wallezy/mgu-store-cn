@@ -1,6 +1,15 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.54",
+      "changes": [
+        "优化商店启动和图片加载。",
+        "完善无渲染服务时的网络设置页面。"
+      ],
+      "upstreamVersion": "0.9.51",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.53",
       "changes": [
         "加快商店启动与列表滚动，降低字体和图标的内存占用。",
@@ -111,6 +120,15 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.68",
+      "changes": [
+        "手机管理页新增应用详情、网络设置和日志下载。",
+        "保留国内源、双渠道及更新说明。"
+      ],
+      "upstreamVersion": "0.8.67",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.67",
       "changes": [
@@ -225,6 +243,15 @@
   ],
   "mgu-deploy": [
     {
+      "version": "0.8.39",
+      "changes": [
+        "改善安装失败原因和空间不足提示。",
+        "支持应用快速启动及安装时缓存，保留失败回退。"
+      ],
+      "upstreamVersion": "0.8.38",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.37",
       "changes": [
         "修复车机时间回退后持续提示需要重启的问题。",
@@ -322,6 +349,15 @@
   ],
   "mgu-render": [
     {
+      "version": "0.6.32",
+      "changes": [
+        "优化图片解码和应用前台输入响应。",
+        "改善不同固件的兼容处理。"
+      ],
+      "upstreamVersion": "0.6.31",
+      "cnRevision": 1
+    },
+    {
       "version": "0.6.31",
       "changes": [
         "改善重启和页面切换后的渲染稳定性。",
@@ -406,6 +442,14 @@
     }
   ],
   "mgu-uplink": [
+    {
+      "version": "0.7.22",
+      "changes": [
+        "手机无线投屏占用无线网络时减少扫描干扰。"
+      ],
+      "upstreamVersion": "0.7.21",
+      "cnRevision": 1
+    },
     {
       "version": "0.7.21",
       "changes": [
