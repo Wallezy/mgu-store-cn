@@ -105,6 +105,11 @@
       "path": "updater.conf",
       "from": "updater.conf",
       "mode": "0644"
+    },
+    {
+      "path": "codes.js",
+      "from": "js/codes.js",
+      "mode": "0644"
     }
   ],
   "units": [
