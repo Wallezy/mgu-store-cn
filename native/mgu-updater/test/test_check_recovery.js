@@ -36,6 +36,7 @@ function fixture(root, domestic, channel) {
             artifact: { url: `${id}.tgz`, sha256: 'a'.repeat(64) }
         })) };
     const u = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf, version: '0.8.53', sourcesError: null, src: new Map(), stored: [def], usb: [],
         busy: null, checking: null, reads: 0, notifications: 0,
         ctx: { net: { get: () => Promise.reject(new Error('network is forbidden in this fixture')) } },

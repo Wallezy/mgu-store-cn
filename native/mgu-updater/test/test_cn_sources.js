@@ -155,6 +155,7 @@ test('online trial needs own answered usable catalog and updater version', () =>
 test('CN trial checks only its own catalog; non-CN keeps the full-source check', () => {
     const asked = [];
     const u = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf: { distribution_channel: cn.CHANNEL },
         checkSource: (id) => { asked.push(id); return Promise.resolve(); },
         check: () => { asked.push('all'); return Promise.resolve(); }
@@ -167,6 +168,7 @@ test('CN trial checks only its own catalog; non-CN keeps the full-source check',
 });
 test('legacy USB copies keep the source identity retained by CN normalization', () => {
     const u = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf: { distribution_channel: cn.CHANNEL },
         stored: cn.normalize([store, apps, mirror, other], { map: { source: mirror.id } }, {}),
         src: new Map([
@@ -192,6 +194,7 @@ try {
     fs.writeFileSync(sourceFile, JSON.stringify({ schema: 1, sources: [store, apps, mirror, other, branch] }));
     const original = fs.readFileSync(sourceFile);
     const make = () => Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf: { distribution_channel: cn.CHANNEL, sources: sourceFile, state_dir: temp },
         origins, aliases: {}, src: new Map(),
         ctx: { githubApi: 'https://api.github.test', githubWeb: 'https://github.test',
@@ -280,6 +283,7 @@ try {
 const badRuntime = { def: cn.definition(cn.GROUPS[0]), reader: { network: true }, components: [] };
 let tokenRefreshes = 0;
 const checking = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
     conf: { distribution_channel: cn.CHANNEL, lease: '' }, src: new Map([['mgu-store', badRuntime]]),
     tokens: { all: () => [{ id: 'old', expiresAt: 1, refreshToken: 'old-refresh-token' }] },
     login: { refresh: () => { tokenRefreshes += 1; return Promise.resolve(null); } },
@@ -300,6 +304,7 @@ checking.checkSource('mgu-store').then(() => {
     });
     let validated = 0;
     const u = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf: { distribution_channel: cn.CHANNEL }, stored: cn.normalize([], {}, {}), src: new Map(),
         tokens: { scan: () => true, all: () => [{ id: 'old' }] }, tokensChanged: () => {},
         validateTokens: () => { validated += 1; return Promise.resolve(); },
@@ -321,6 +326,7 @@ checking.checkSource('mgu-store').then(() => {
 }).then(() => {
     const fail = () => { throw new Error('GitHub runtime must not execute'); };
     const u = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf: { distribution_channel: cn.CHANNEL, github_client_id: 'old', lease: '' },
         tokens: { all: fail, scan: fail, get: fail, remove: fail }, login: { state: fail, account: fail, start: fail },
         resolved: () => new Map(), defs: () => [], src: new Map(), providers: {}, fetcher: {},
@@ -379,6 +385,7 @@ checking.checkSource('mgu-store').then(() => {
     fs.writeFileSync(path.join(dir, 'active.json'), JSON.stringify({ id }));
     fs.writeFileSync(path.join(dir, id, 'journal.json'), JSON.stringify({ phase: 'applying' }));
     const u = Object.assign(Object.create(Updater.prototype), {
+        codes: { of: () => [] },
         conf: { tool_root: root, state_dir: root, distribution_channel: cn.CHANNEL }, authorized: () => true,
         queue: [], conflict: () => { throw new Error('should refuse before queue changes'); },
         next: Updater.prototype.next
