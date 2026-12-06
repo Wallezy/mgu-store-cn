@@ -349,6 +349,14 @@
   ],
   "mgu-render": [
     {
+      "version": "0.6.33",
+      "changes": [
+        "补齐前台检测程序，修复部分应用打开后无法显示的问题。"
+      ],
+      "upstreamVersion": "0.6.31",
+      "cnRevision": 2
+    },
+    {
       "version": "0.6.32",
       "changes": [
         "优化图片解码和应用前台输入响应。",

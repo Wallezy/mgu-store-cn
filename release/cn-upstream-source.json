@@ -20,9 +20,9 @@
       "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.6.32",
+      "version": "0.6.33",
       "upstreamVersion": "0.6.31",
-      "cnRevision": 1
+      "cnRevision": 2
     },
     "mgu-uplink": {
       "version": "0.7.22",

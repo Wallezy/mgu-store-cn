@@ -27,6 +27,8 @@ jobs:
         run: node release/test/contributors_test.js
       - name: App packaging and release planning
         run: node tools/test/run.js
+      - name: Renderer foreground gate package
+        run: node native/mgu-render/test/package_test.js
       - name: Store interface and localization
         run: |
           node apps/robertn_store/tools/test_store.js
