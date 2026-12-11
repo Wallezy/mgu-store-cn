@@ -189,7 +189,6 @@ var webOps = map[string]func(b O) O{
 		return idField("id", 128)(b)
 	},
 	"safe-mode-off": noFields,
-	"stats":         boolField("on"),
 	"wifi-enable":   boolField("on"),
 	"wifi-5ghz":     boolField("on"),
 	"wifi-scan":     noFields,
