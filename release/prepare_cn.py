@@ -236,7 +236,7 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
         records[repo] = attest(repo, catalogs[repo], raw, source, evidence)
         sources[repo] = inspect_tar(source, catalogs[repo]["commit"], (
             "native/mgu-updater/updater.conf", "native/mgu-updater/js/cn_sources.js",
-            "native/mgu-updater/go/cn_sources.go"))
+            "native/mgu-updater/go/cn_sources.go", "native/mgu-updater/component.json"))
     validate_dependencies(catalogs)
     sums = {}
     for line in regular(bootstrap_dir, "SHA256SUMS").read_text(encoding="utf-8").splitlines():
@@ -279,8 +279,18 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
                     native = [f for f in manifest.get("files", []) if f.get("path") == "mgu-updaterd"]
                     if native:
                         policy = sources["mgu-store"].get("native/mgu-updater/go/cn_sources.go", b"")
-                        if (len(native) != 1 or native[0].get("from") != "build/target/mgu-updaterd" or
-                                native[0].get("mode") != "0755" or manifest.get("build") != ["make", "target"] or
+                        source_manifest = json.loads(sources["mgu-store"].get(
+                            "native/mgu-updater/component.json", b"{}"))
+                        source_native = [f for f in source_manifest.get("files", [])
+                                         if f.get("path") == "mgu-updaterd"]
+                        if (len(native) != 1 or native[0].get("mode") != "0755" or
+                                not SHA.fullmatch(str(native[0].get("sha256", ""))) or
+                                source_manifest.get("id") != entry["id"] or
+                                source_manifest.get("version") != entry["version"] or
+                                source_manifest.get("build") != ["make", "target"] or
+                                len(source_native) != 1 or
+                                source_native[0].get("from") != "build/target/mgu-updaterd" or
+                                source_native[0].get("mode") != "0755" or
                                 b'const cnDistribution = "walle-cn"' not in policy):
                             raise ValueError("Native updater lacks its validated CN policy/build")
                     else:

@@ -162,20 +162,30 @@ class PreparationTests(unittest.TestCase):
                 self.assertEqual(M.digest(target / rel), M.digest(self.output / rel))
         self.assertNotEqual(beta["base_url"], stable["base_url"])
 
-    def native_updater(self, mode="0755", policy=b'const cnDistribution = "walle-cn"\n'):
+    def native_updater(self, mode="0755", policy=b'const cnDistribution = "walle-cn"\n',
+                       source_from="build/target/mgu-updaterd"):
         repo = "mgu-store"
         commit = self.catalogs[repo]["commit"]
+        source_manifest = {
+            "id": "mgu-updater", "version": "1.0.0", "build": ["make", "target"],
+            "files": [{"path": "mgu-updaterd", "from": source_from, "mode": "0755"}],
+        }
         files = {"LICENSE": b"GPL-3.0-or-later fixture",
                  "native/mgu-updater/updater.conf": b"distribution_channel = walle-cn\n",
-                 "native/mgu-updater/go/cn_sources.go": policy}
+                 "native/mgu-updater/go/cn_sources.go": policy,
+                 "native/mgu-updater/component.json": json.dumps(source_manifest).encode()}
         files.update({"deploy/" + n: (self.bootstrap / n).read_bytes() for n in M.BOOTSTRAP})
         write_tar(self.sources[repo], files, commit)
-        manifest = {"id": "mgu-updater", "version": "1.0.0", "build": ["make", "target"],
-                    "files": [{"path": "mgu-updaterd", "from": "build/target/mgu-updaterd", "mode": mode}]}
+        payload = b"fixture native payload"
+        manifest = {
+            "id": "mgu-updater", "version": "1.0.0",
+            "files": [{"path": "mgu-updaterd", "mode": mode,
+                       "sha256": hashlib.sha256(payload).hexdigest()}],
+        }
         self.replace_package(repo, "mgu-updater", {
             "component.json": json.dumps(manifest).encode(),
             "files/updater.conf": b"distribution_channel = walle-cn\n",
-            "files/mgu-updaterd": b"fixture native payload"})
+            "files/mgu-updaterd": payload})
 
     def test_native_updater_preserves_exact_online_package(self):
         self.native_updater()
@@ -185,6 +195,8 @@ class PreparationTests(unittest.TestCase):
         self.native_updater(mode="0644")
         self.reject("Native updater lacks")
         self.native_updater(policy=b"upstream fixture")
+        self.reject("Native updater lacks")
+        self.native_updater(source_from="js/updater.js")
         self.reject("Native updater lacks")
 
     def test_unmet_cross_repository_dependency(self):
