@@ -104,7 +104,7 @@ int main(void)
     int struck = 0, held = 0;
     for (uint32_t u = 500; u < 520; u++) {
         struck += kit_connected(&k2, u, t2 + S) == 1;
-        held += !kit_may_send(&k2, u, t2 + 10 * S);
+        held += !kit_may_send(&k2, u, t2 + 10 * S, 0);
     }
     CHECK(struck == 20 && held == 20, "20 kit apps sent back in one pass: %d kept their strike, %d their hold", struck, held);
 
