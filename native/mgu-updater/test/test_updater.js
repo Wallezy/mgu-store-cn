@@ -713,8 +713,8 @@ function testShipped() {
     const dir = fs.mkdtempSync(path.join(T, 'shipped-'));
     const shippedState = new Updater(Object.assign({}, conf, { state_dir: dir, credentials_dir: path.join(dir, 'cred'),
         sources: path.join(dir, 'sources.json'), lease: path.join(dir, 'lease.json'), log_file: '' })).state();
-    ok('shipped: GitHub sign-in is offered, with the App\'s install page', shippedState.signin === true &&
-        JSON.stringify(shippedState.signinApp) === JSON.stringify({ installUrl: 'https://github.com/apps/mgu-store/installations/new' }));
+    ok('shipped: CN state hides GitHub sign-in', shippedState.signin === false &&
+        shippedState.signinApp === null && shippedState.github === false);
     ok('shipped: no catalog key and no signing settings',
         !shipped.some((f) => /\.pem$/.test(f)) && conf.public_key === undefined && conf.catalog === undefined &&
         !fs.readdirSync(ROOT).some((f) => /\.pem$/.test(f)));
@@ -1490,6 +1490,7 @@ function testDaemon(certs, pubDir) {
     const sourcesAt = (src) => fs.writeFileSync(sourcesFile, JSON.stringify({ schema: 1, sources: [Object.assign({ id: 'mgu-store', builtin: true }, src)] }));
     sourcesAt({ type: 'https', url: `https://updates.test:${HTTPS_PORT}/catalog.json` });
     const confText = (extra) => [
+        'distribution_channel =',
         `sources = ${sourcesFile}`, `credentials_dir = ${path.join(T, 'credentials')}`, `mounts = ${path.join(T, 'no-mounts')}`,
         `ca_file = ${path.join(T, 'ca.pem')}`, 'lease = ' + path.join(T, 'lease.json'),
         `deploy = ${path.join(opt, 'mgu-deploy', 'current', 'mgu-deploy.sh')}`, 'bootstrap_check_s = 6',
