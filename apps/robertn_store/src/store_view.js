@@ -3,7 +3,7 @@ const i18n = require('./i18n.js');
 
 const tr = i18n.t;
 /**
- * The Store's texts, from mgu-updater's state (native/mgu-updater/js/updater.js
+ * The Store's texts, from mgu-updater's state (native/mgu-updater/go/updater.go
  * state()): the status line, each row's second column, what a press on a
  * row does, and the Sources, Accounts, sign-in and Phone access pages. No I/O, so
  * tools/test_view.js runs it offline. A field an older updater does not

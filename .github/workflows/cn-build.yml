@@ -2,7 +2,7 @@ name: CN release build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/beta/**']
   workflow_dispatch:
     inputs:
       components:

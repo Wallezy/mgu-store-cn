@@ -134,6 +134,20 @@ else { console.error('unexpected SSH fixture command: ' + cmd); process.exit(99)
         '--host', 'fixture', '--no-renderer', '--no-uplink', '--no-restart-prompt']));
     assert.strictEqual(requests.length, 0);
     const target = updaterPackageIdentity({ entry: updaterEntry, data: updaterArtifact });
+    const nativeFiles = {
+        'updater.js': Buffer.from('// compatible supervisor entry\n'),
+        'mgu-updaterd': Buffer.from('native updater fixture'),
+        'updater.conf': Buffer.from('distribution_channel = walle-cn\nlocal_conf = /var/opt/mgu-updater/updater.local.conf\n')
+    };
+    const nativeManifest = { id: 'mgu-updater', version: '1.0.0',
+        files: Object.keys(nativeFiles).map((name) => ({ path: name, sha256: hash(nativeFiles[name]) })) };
+    const nativeMembers = [{ name: 'component.json', data: Buffer.from(JSON.stringify(nativeManifest)), mode: 0o644 }]
+        .concat(Object.keys(nativeFiles).map((name) => ({ name: 'files/' + name, data: nativeFiles[name], mode: 0o755 })));
+    const nativeIdentity = updaterPackageIdentity({ entry: updaterEntry, data: tgz(nativeMembers, 0) });
+    assert.deepStrictEqual(Object.keys(nativeIdentity.hashes), ['updater.js', 'mgu-updaterd', 'updater.conf']);
+    nativeMembers.find((m) => m.name === 'files/mgu-updaterd').data = Buffer.from('unverified');
+    assert.throws(() => updaterPackageIdentity({ entry: updaterEntry, data: tgz(nativeMembers, 0) }),
+        /no verified mgu-updaterd/);
     for (const [label, snapshot, code] of [
         ['same-version official updater', { present: true, version: '1.0.0', override: null, hashes: {} }, 2],
         ['newer unverified updater', { present: true, version: '1.0.1', override: null, hashes: {} }, 2],

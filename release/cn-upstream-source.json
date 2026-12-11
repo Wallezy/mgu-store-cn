@@ -1,47 +1,47 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
+  "commit": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
-      "version": "0.9.54",
-      "upstreamVersion": "0.9.51",
+      "version": "0.9.55",
+      "upstreamVersion": "0.9.53",
       "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.68",
-      "upstreamVersion": "0.8.67",
+      "version": "0.8.78",
+      "upstreamVersion": "0.8.77",
       "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.39",
-      "upstreamVersion": "0.8.38",
+      "version": "0.8.43",
+      "upstreamVersion": "0.8.42",
       "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.6.33",
-      "upstreamVersion": "0.6.31",
-      "cnRevision": 2
+      "version": "0.6.34",
+      "upstreamVersion": "0.6.33",
+      "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.22",
-      "upstreamVersion": "0.7.21",
+      "version": "0.7.23",
+      "upstreamVersion": "0.7.22",
       "cnRevision": 1
     },
     "app-privacy": {
-      "version": "1.7.8",
-      "upstreamVersion": "1.7.7",
+      "version": "1.8.1",
+      "upstreamVersion": "1.8.0",
       "cnRevision": 1
     }
   },
   "pathSources": {
-    "apps/robertn_store": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
-    "native/mgu-updater": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
-    "deploy": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
-    "native/app-privacy": "7df8767b2828e6c22d620f79324c65ba5187ecd4",
-    "native/mgu-render": "419bbcaf59c155ea04cf2170a672c597c5fda35f",
-    "native/mgu-uplink": "419bbcaf59c155ea04cf2170a672c597c5fda35f"
+    "apps/robertn_store": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
+    "native/mgu-updater": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
+    "deploy": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
+    "native/app-privacy": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
+    "native/mgu-render": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
+    "native/mgu-uplink": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2"
   },
   "excluded": [
     "external-statistics",
@@ -53,6 +53,7 @@
     "Chinese title atlas",
     "release notes",
     "read-only edition checks",
-    "legacy package-tree privacy checks without an mgu-app manifest"
+    "legacy package-tree privacy checks without an mgu-app manifest",
+    "Native updater shim for existing Node supervisors and exact CN binary identity checks"
   ]
 }

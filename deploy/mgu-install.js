@@ -794,7 +794,8 @@ function unpackKit(q) {
     return `rm -rf ${q} && umask 022 && mkdir -m 700 -p ${q} && tar -xzf - -C ${q} && `;
 }
 
-const UPDATER_IDENTITY_FILES = ['updater.js', 'cn_sources.js', 'sources.js', 'fetch.js', 'updater.conf'];
+const UPDATER_IDENTITY_FILES = ['updater.js', 'cn_sources.js', 'sources.js', 'fetch.js', 'updater.conf', 'mgu-updaterd'];
+const UPDATER_LEGACY_IDENTITY_FILES = UPDATER_IDENTITY_FILES.filter((name) => name !== 'mgu-updaterd');
 const SETUP_INSTALLED = 'Installation completed. Verify the active CN updater and an online update in the Store.';
 
 /* Reads bytes only: no status command, configuration changes or daemon code. */
@@ -806,7 +807,7 @@ const UPDATER_IDENTITY = '/usr/bin/node -e \'/* mgu-cn-updater-preflight */' +
     'var local=`/var/opt/mgu-updater/updater.local.conf`;' +
     'if(fs.existsSync(local)){fs.readFileSync(local,`utf8`).split(String.fromCharCode(10)).forEach(function(line){' +
     'var at=line.indexOf(`=`);if(at>=0&&line.slice(0,at).trim()===`distribution_channel`)out.override=line.slice(at+1).trim();});}' +
-    '[`updater.js`,`cn_sources.js`,`sources.js`,`fetch.js`,`updater.conf`].forEach(function(name){' +
+    '[`updater.js`,`cn_sources.js`,`sources.js`,`fetch.js`,`updater.conf`,`mgu-updaterd`].forEach(function(name){' +
     'try{out.hashes[name]=crypto.createHash(`sha256`).update(fs.readFileSync(base+name)).digest(`hex`);}' +
     'catch(e){if(e.code!==`ENOENT`)throw e;out.hashes[name]=null;}});console.log(JSON.stringify(out));\'';
 
@@ -818,7 +819,9 @@ function updaterPackageIdentity(artifact) {
         throw new Usage('the CN updater package has no matching component manifest');
     }
     const hashes = {};
-    UPDATER_IDENTITY_FILES.forEach((name) => {
+    const identityFiles = c.files.some((f) => f.path === 'mgu-updaterd') ?
+        ['updater.js', 'mgu-updaterd', 'updater.conf'] : UPDATER_LEGACY_IDENTITY_FILES;
+    identityFiles.forEach((name) => {
         const file = c.files.find((f) => f.path === name);
         const member = members.get(`files/${name}`);
         if (!file || !member || sha256(member.data) !== file.sha256) {
@@ -846,7 +849,7 @@ function updaterCompatibility(current, target) {
         return 'the installed updater version is unknown';
     }
     if (current.present && compareVersions(current.version, target.version) >= 0 &&
-        UPDATER_IDENTITY_FILES.some((name) => current.hashes[name] !== target.hashes[name])) {
+        Object.keys(target.hashes).some((name) => current.hashes[name] !== target.hashes[name])) {
         return `installed updater ${current.version} is not the verified CN payload; equal/newer versions need a reviewed migration, not a downgrade`;
     }
     return null;

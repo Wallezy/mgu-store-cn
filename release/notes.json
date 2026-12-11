@@ -1,6 +1,15 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.55",
+      "changes": [
+        "改善更新队列取消与商店页面操作。",
+        "保留中文界面、作者署名与更新说明。"
+      ],
+      "upstreamVersion": "0.9.53",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.54",
       "changes": [
         "优化商店启动和图片加载。",
@@ -120,6 +129,16 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.78",
+      "changes": [
+        "使用原生更新器，改善队列、下载与手机日志。",
+        "保留国内双渠道来源校验及更新自检。",
+        "主机检查通过，车机运行待验证。"
+      ],
+      "upstreamVersion": "0.8.77",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.68",
       "changes": [
@@ -243,6 +262,15 @@
   ],
   "mgu-deploy": [
     {
+      "version": "0.8.43",
+      "changes": [
+        "改善应用数据恢复、权限与安装状态读取。",
+        "保留国内迁移恢复与更新顺序兼容。"
+      ],
+      "upstreamVersion": "0.8.42",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.39",
       "changes": [
         "改善安装失败原因和空间不足提示。",
@@ -349,6 +377,15 @@
   ],
   "mgu-render": [
     {
+      "version": "0.6.34",
+      "changes": [
+        "改善图形缓冲区边界与渲染稳定性。",
+        "保留中文字体及前台显示保护。"
+      ],
+      "upstreamVersion": "0.6.33",
+      "cnRevision": 1
+    },
+    {
       "version": "0.6.33",
       "changes": [
         "补齐前台检测程序，修复部分应用打开后无法显示的问题。"
@@ -451,6 +488,15 @@
   ],
   "mgu-uplink": [
     {
+      "version": "0.7.23",
+      "changes": [
+        "改善网络配置与连接会话处理。",
+        "保留现有国内更新网络路径。"
+      ],
+      "upstreamVersion": "0.7.22",
+      "cnRevision": 1
+    },
+    {
       "version": "0.7.22",
       "changes": [
         "手机无线投屏占用无线网络时减少扫描干扰。"
@@ -511,6 +557,15 @@
     }
   ],
   "app-privacy": [
+    {
+      "version": "1.8.1",
+      "changes": [
+        "改善应用 UID 回收与主程序注册表写入。",
+        "保留旧格式应用隐私检查。"
+      ],
+      "upstreamVersion": "1.8.0",
+      "cnRevision": 1
+    },
     {
       "version": "1.7.8",
       "changes": [

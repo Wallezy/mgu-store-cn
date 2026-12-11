@@ -25,7 +25,7 @@ const { gridView, listView } = require('./am_store_widgets.js');
  * What a press does rides on the values as `act`: on a button's opts, on
  * each nav, grid and list item, on each filter cell (acts). The acts:
  * { do: 'tab', tab }, { do: 'filter', filter }, { do: 'open', page },
- * { do: 'back' }, { do: 'check' }, { do: 'install', id }, { do: 'update-all' },
+ * { do: 'back' }, { do: 'check' }, { do: 'install', id }, { do: 'update-all' }, { do: 'cancel', id }, { do: 'cancel-all' },
  * { do: 'remove', id, tools? }, { do: 'restart' }, { do: 'safe-mode-off' },
  * { do: 'source-remove', id }, { do: 'account-remove', id }, { do: 'add-source' },
  * { do: 'add-token' }, { do: 'sign-in' }, { do: 'sign-in-cancel' }, { do: 'phone' },
@@ -317,7 +317,8 @@ function installedView(m) {
     return {
         title: { text: tr("Installed") },
         subtitle: { text: `${plural(apps.length, 'app')} · ${plural(tools.length, 'tool')}` },
-        updateAll: updates.length ? button(tr("Update all ({0})", updates.length), { do: 'update-all' }, { vicon: 'arrowDown', style: 'primary', color: BLUE }) : hidden,
+        updateAll: comps(m).some((c) => c.cancellable) ? button(tr("Cancel all"), { do: 'cancel-all' }, { vicon: 'back', style: 'outline' })
+            : updates.length ? button(tr("Update all ({0})", updates.length), { do: 'update-all' }, { vicon: 'arrowDown', style: 'primary', color: BLUE }) : hidden,
         apps: { items: apps.map(item), empty: tr("None") },
         restartNow: restartNow(m, m.held ? m.held.restart : undefined),
         services: { items: tools.map(item), empty: tr("None"), rowH: 120 }
@@ -492,7 +493,7 @@ function appView(m, page) {
         { do: release ? 'release-notes' : 'open', page: Object.assign(pageOf(c), { notes: (noteIndex + 1) % history.length }) },
         { vicon: 'clock', style: 'outline' }) : hidden;
     v.secondary = removable(c, busy) && !retryRemove ? button(tr("Remove"), { do: 'open', page: { name: 'confirm', kind: 'remove', id: c.id } },
-        { vicon: 'trash', style: 'outline' }) : hidden;
+        { vicon: 'trash', style: 'outline' }) : c.cancellable ? button(tr("Cancel"), { do: 'cancel', id: c.id }, { vicon: 'back', style: 'outline' }) : hidden;
     return v;
 }
 

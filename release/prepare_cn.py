@@ -235,7 +235,8 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
         catalogs[repo] = validate_catalog(read_json(raw))
         records[repo] = attest(repo, catalogs[repo], raw, source, evidence)
         sources[repo] = inspect_tar(source, catalogs[repo]["commit"], (
-            "native/mgu-updater/updater.conf", "native/mgu-updater/js/cn_sources.js"))
+            "native/mgu-updater/updater.conf", "native/mgu-updater/js/cn_sources.js",
+            "native/mgu-updater/go/cn_sources.go"))
     validate_dependencies(catalogs)
     sums = {}
     for line in regular(bootstrap_dir, "SHA256SUMS").read_text(encoding="utf-8").splitlines():
@@ -274,9 +275,17 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
                     config = metadata.get("files/updater.conf", b"")
                     if not re.search(rb"(?m)^distribution_channel\s*=\s*walle-cn\s*$", config):
                         raise ValueError("Refusing an upstream updater in the CN catalog")
-                    for shipped, original in (
-                            ("files/updater.conf", "native/mgu-updater/updater.conf"),
-                            ("files/cn_sources.js", "native/mgu-updater/js/cn_sources.js")):
+                    channel_files = [("files/updater.conf", "native/mgu-updater/updater.conf")]
+                    native = [f for f in manifest.get("files", []) if f.get("path") == "mgu-updaterd"]
+                    if native:
+                        policy = sources["mgu-store"].get("native/mgu-updater/go/cn_sources.go", b"")
+                        if (len(native) != 1 or native[0].get("from") != "build/target/mgu-updaterd" or
+                                native[0].get("mode") != "0755" or manifest.get("build") != ["make", "target"] or
+                                b'const cnDistribution = "walle-cn"' not in policy):
+                            raise ValueError("Native updater lacks its validated CN policy/build")
+                    else:
+                        channel_files.append(("files/cn_sources.js", "native/mgu-updater/js/cn_sources.js"))
+                    for shipped, original in channel_files:
                         if not metadata.get(shipped) or metadata[shipped] != sources["mgu-store"].get(original):
                             raise ValueError("Updater channel files differ from validated source: " + shipped)
                 a["url"] = "packages/" + a["sha256"] + "/" + a["name"]

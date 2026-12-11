@@ -30,5 +30,5 @@ assert.deepStrictEqual(row(undefined).contributors, [], 'old catalogs remain usa
 assert.deepStrictEqual(row({ malformed: true }).contributors, [], 'optional metadata never blocks installation');
 assert.strictEqual(row(records).status, 'available');
 const files = require('../component.json').files;
-assert(files.some((f) => f.path === 'contributors.js' && f.from === 'js/contributors.js'), 'the updater ships its parser');
+assert(files.some((f) => f.path === 'mgu-updaterd'), 'the updater ships its native catalog parser');
 console.log('contributors: bounded plain text, legacy catalogs and catalog-to-state propagation pass');
