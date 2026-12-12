@@ -235,6 +235,10 @@ class PromotionTests(PreparationTests):
                 self.assertEqual(M.digest(target / f["path"]), f["sha256"])
         self.assertEqual(C.snapshot(self.output)["release_channel"], "beta")
         self.assertEqual(C.snapshot(target)["release_channel"], "stable")
+        for repo in C.P.REPOS:
+            catalog = C.P.read_json(target / repo / "catalog.json")
+            self.assertEqual(catalog["releaseChannel"], "stable")
+            self.assertEqual(catalog["mode"], "catalog")
 
     def test_owner_review_retains_stable_apps_and_requires_exact_authorization(self):
         self.beta()

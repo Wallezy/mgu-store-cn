@@ -294,6 +294,8 @@ def promote(beta, evidence, output, stable_base=None, stable_candidate=None):
             file = stage / repo / "catalog.json"
             catalog = P.read_json(file)
             catalog["release_channel"] = "stable"
+            if "releaseChannel" in catalog:
+                catalog["releaseChannel"] = "stable"
             P.write_json(file, catalog)
             record = promoted["repositories"][repo]
             record["catalog_url"] = P.BASES["stable"] + repo + "/catalog.json"

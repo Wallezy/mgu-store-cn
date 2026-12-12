@@ -130,6 +130,15 @@
   ],
   "mgu-updater": [
     {
+      "version": "0.8.80",
+      "changes": [
+        "修复国内来源目录解析错误，恢复应用更新。",
+        "兼容 Beta 和 Stable 渠道标识并校验资源地址。"
+      ],
+      "upstreamVersion": "0.8.77",
+      "cnRevision": 2
+    },
+    {
       "version": "0.8.78",
       "changes": [
         "使用原生更新器，改善队列、下载与手机日志。",

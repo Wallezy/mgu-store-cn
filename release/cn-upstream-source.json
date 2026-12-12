@@ -10,9 +10,9 @@
       "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.78",
+      "version": "0.8.80",
       "upstreamVersion": "0.8.77",
-      "cnRevision": 1
+      "cnRevision": 2
     },
     "mgu-deploy": {
       "version": "0.8.43",

@@ -260,6 +260,9 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
             result = copy.deepcopy(catalog)
             result["distribution"] = "walle-cn"
             result["release_channel"] = channel
+            # Updater 0.8.78 validates the wire catalog before parsing its listing.
+            result["mode"] = "catalog"
+            result["releaseChannel"] = channel
             for entry in result["components"]:
                 a = entry["artifact"]
                 package = regular(local, a["name"])

@@ -156,7 +156,10 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(beta["base_url"], M.BASES["beta"])
         self.assertFalse(beta["installReady"])
         for repo in M.REPOS:
-            self.assertEqual(M.read_json(target / repo / "catalog.json")["release_channel"], "beta")
+            catalog = M.read_json(target / repo / "catalog.json")
+            self.assertEqual(catalog["release_channel"], "beta")
+            self.assertEqual(catalog["releaseChannel"], "beta")
+            self.assertEqual(catalog["mode"], "catalog")
             for entry in M.read_json(target / repo / "catalog.json")["components"]:
                 rel = repo + "/" + entry["artifact"]["url"]
                 self.assertEqual(M.digest(target / rel), M.digest(self.output / rel))
