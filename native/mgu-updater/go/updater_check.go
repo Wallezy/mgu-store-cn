@@ -215,7 +215,7 @@ func (u *updater) checkSource(id string, read *readWith) *future {
 			})
 		}
 		if err == nil && cnEnabled(u.conf) {
-			err = cnValidateCatalog(rt.def, O{"mode": cat.Mode, "distribution": cat.Distribution, "releaseChannel": cat.ReleaseChannel, "components": cat.Components})
+			err = cnValidateListing(rt.def, cat)
 		}
 		if err == nil {
 			err = u.sourceRead(id, rt, cat, used)

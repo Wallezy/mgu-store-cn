@@ -35,6 +35,38 @@ func TestCNSourceIdentityAndChannels(t *testing.T) {
 	}
 }
 
+func TestCNHTTPSReleaseCatalog(t *testing.T) {
+	for _, channel := range []string{"stable", "beta"} {
+		for i := range cnGroups {
+			def := cnDefinition(&cnGroups[i], "", channel)
+			doc := goodCatalog()
+			doc["distribution"] = cnDistribution
+			doc["release_channel"] = channel
+			net := &fetcher{stub: func(req) (*got, error) {
+				return &got{data: []byte(toJSON(doc)), headers: O{}, inMemory: true}, nil
+			}}
+			reader := httpsReader{s: def, ctx: &sourceCtx{net: net}}
+			cat, err := reader.catalog(nil)
+			if err != nil || cat.ReleaseChannel != channel || len(cat.Components) != 2 {
+				t.Fatalf("%v: %v %v", def, cat, err)
+			}
+			doc["release_channel"] = map[string]string{"stable": "beta", "beta": "stable"}[channel]
+			if _, err := reader.catalog(nil); err == nil {
+				t.Fatal("accepted another channel")
+			}
+			doc["release_channel"] = channel
+			doc["components"] = []any{}
+			if _, err := reader.catalog(nil); err == nil {
+				t.Fatal("accepted an empty catalog")
+			}
+			doc = O{"packages": []any{}}
+			if _, err := reader.catalog(nil); err == nil {
+				t.Fatal("accepted a package index")
+			}
+		}
+	}
+}
+
 func TestCNCatalogBoundaryAndCache(t *testing.T) {
 	def := cnDefinition(&cnGroups[0], "", "beta")
 	doc := O{"mode": "catalog", "distribution": cnDistribution, "releaseChannel": "beta", "components": []any{O{"artifact": O{"url": "packages/abc/a.tgz"}, "icon": "icons/abc/a.png"}}}

@@ -149,6 +149,9 @@ func cnCacheKey(def O) string {
 	h := sha256.Sum256([]byte("{" + strings.Join(fields, ",") + "}"))
 	return hex.EncodeToString(h[:])
 }
+func cnValidateListing(def O, cat *listing) error {
+	return cnValidateCatalog(def, O{"mode": cat.Mode, "distribution": cat.Distribution, "releaseChannel": cat.ReleaseChannel, "components": cat.Components})
+}
 func cnValidateCatalog(def O, doc O) error {
 	if cnGroupOf(def) == nil {
 		return nil

@@ -421,7 +421,8 @@ func parseCatalog(text []byte) (*parsedCatalog, error) {
 	if s, ok := cat["commit"].(string); ok {
 		commit = s
 	}
-	return &parsedCatalog{distribution: str(cat, "distribution"), releaseChannel: orStr(str(cat, "releaseChannel"), "stable"), commit: commit, components: out, offers: offers, codes: codesOf(cat["codes"]), skipped: skipped}, nil
+	channel := orStr(str(cat, "release_channel"), orStr(str(cat, "releaseChannel"), "stable"))
+	return &parsedCatalog{distribution: str(cat, "distribution"), releaseChannel: channel, commit: commit, components: out, offers: offers, codes: codesOf(cat["codes"]), skipped: skipped}, nil
 }
 
 // resolvedRow: the component an id resolves to and its source.

@@ -738,26 +738,28 @@ func (r *httpsReader) catalog(codes []string) (*listing, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v, err := parseJSON(g.data); err == nil {
-		if doc := obj(v); doc != nil {
-			if e := cnValidateCatalog(r.s, doc); e != nil {
-				return nil, e
+	// Only custom sources can use package indexes. A managed source must
+	// parse as a release catalog before we validate the resulting listing.
+	if cnGroupOf(r.s) == nil {
+		v, _ := parseJSON(g.data)
+		doc := obj(v)
+		_, hasSchema := doc["schema"]
+		if _, ok := doc["packages"].([]any); ok && !hasSchema {
+			if ver, _ := num(doc, "version"); ver == 2 {
+				return r.fromIndex2(doc), nil
 			}
-			if _, hasSchema := doc["schema"]; !hasSchema {
-				if _, ok := doc["packages"].([]any); ok {
-					if ver, _ := num(doc, "version"); ver == 2 {
-						return r.fromIndex2(doc), nil
-					}
-					return r.fromIndex(doc), nil
-				}
-			}
+			return r.fromIndex(doc), nil
 		}
 	}
 	p, err := parseCatalog(g.data)
 	if err != nil {
 		return nil, err
 	}
-	return catalogListing(p), nil
+	cat := catalogListing(p)
+	if err := cnValidateListing(r.s, cat); err != nil {
+		return nil, err
+	}
+	return cat, nil
 }
 
 func (r *httpsReader) artifact(entry O, onProgress progressFn, opts artOpts) (*got, error) {
