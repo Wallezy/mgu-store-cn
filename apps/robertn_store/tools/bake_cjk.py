@@ -83,6 +83,9 @@ FONTS_OF = {
 
 def locale_text(font):
     text = ''
+    if font in ('chinese', 'chinese-tc'):
+        with open(os.path.join(APP, 'src', 'store_ui.js'), encoding='utf-8') as f:
+            text += ''.join(ch for ch in f.read() if '\u4e00' <= ch <= '\u9fff')
     for path in sorted(glob.glob(os.path.join(APP, 'locales', '*.json'))):
         with open(path, encoding='utf-8') as f:
             locale = json.load(f)

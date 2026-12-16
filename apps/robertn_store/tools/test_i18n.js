@@ -95,6 +95,15 @@ ok(all.length > 0, 'a locale');
 eq(fs.readFileSync(locales.OUT, 'utf8'), locales.source(), 'src/locales.js as tools/gen_locales.js writes it');
 eq(i18n.codes(), all.map((l) => l.code), 'every locale in the Store');
 const LOCALES = require(path.join(SRC, 'locales.js'));
+for (const [language, name] of [['CHINESISCH_SIMPLE', 'chinese'], ['CHINESISCH_TRADITIONELL', 'chinese-tc']]) {
+    i18n.setHmiLanguage(language);
+    const labels = require(path.join(SRC, 'store_ui.js')).mapLabels;
+    const words = JSON.stringify(labels('legacy')) + labels('').action;
+    const face = require(path.join(TREE, 'fonts', name + '.json')).sizes[0];
+    eq(Array.from(words).filter((ch) => /[\u4e00-\u9fff]/.test(ch) && !face.glyphs[ch.codePointAt(0)]), [],
+        language + ': map selector uses the UI atlas');
+}
+i18n.setHmiLanguage('ENGLISCH__UK');
 ok(LOCALES.every((l) => l.words === undefined && l.rhmiTexts === undefined), 'src/locales.js holds index metadata only');
 eq(fs.readdirSync(locales.PKG_DIR).filter((n) => /\.json$/.test(n)).sort(),
     all.map((l) => `${l.code}.json`).sort(), 'package/locales/ has one file per locale');

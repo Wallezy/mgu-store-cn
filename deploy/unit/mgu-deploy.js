@@ -10297,18 +10297,21 @@ function restoreMapSettings(saved) {
         }
         var backup = path.join(MAP_DIR, 'settings', name);
         if (sha256File(backup) !== entry.sha) throw fail('map setting backup differs: ' + name);
-        copyFileFd(backup, file, entry.mode, true);
+        mkdirp(path.dirname(file));
+        writeAtomic(file, fs.readFileSync(backup), entry.mode);
         if (!FAKE) fs.chownSync(file, entry.uid, entry.gid);
     });
 }
 function checkMapRequirements(plan, entries, origins) {
-    var versions = {}, removed = {};
+    var versions = {}, removed = {}, installed = installedTools().concat(installedApps());
+    var available = { 'mgu-deploy': VERSION };
+    installed.forEach(function (c) { available[c.id] = c.version; });
     plan.components.forEach(function (c) { versions[c.id] = c.version; });
     entries.forEach(function (s) { if (!s.after) removed[s.id] = true; });
     function check(id, requires) {
         Object.keys(requires).forEach(function (dep) {
             if (!mapIsSelected(id) && MAP_IDS.indexOf(dep) < 0) return;
-            var v = versions[dep] || (!removed[dep] && (editionCurrent(dep) || {}).version);
+            var v = versions[dep] || (!removed[dep] && available[dep]);
             if (!semverParts(requires[dep]) || !v || semverCmp(v, requires[dep]) < 0) {
                 throw refuse(id + ' requires ' + dep + ' ' + requires[dep]);
             }
@@ -10316,7 +10319,7 @@ function checkMapRequirements(plan, entries, origins) {
     }
     function mapIsSelected(id) { return !!versions[id]; }
     plan.components.forEach(function (c) { check(c.id, c.requires); });
-    installedTools().concat(installedApps()).forEach(function (c) {
+    installed.forEach(function (c) {
         if (!removed[c.id] && !mapIsSelected(c.id)) check(c.id, requiresOf(c.id, (c.component || c.pkg).requires, origins));
     });
 }
@@ -10342,7 +10345,10 @@ function prepareMapSwitch(plan, folder, stage) {
     });
     function record(id) {
         var current = editionCurrent(id), a = targets[id], rec = origins[id];
-        if (!a && !current) return;
+        if (!a && !current) {
+            if (rec && rec.mapEdition && rec.source === plan.source) delete after[id];
+            return;
+        }
         if (current && rec && rec.source !== plan.source) throw refuse(id + ': belongs to another source');
         if (current && MAP_BASE.indexOf(id) < 0 && (!rec || !rec.mapEdition)) {
             throw refuse(id + ': independently installed, remove it in its source first');
@@ -10406,7 +10412,7 @@ function applyMapStep(journal, step, restoring, stage) {
             });
             if (err) throw err;
         } else {
-            var code = cmdInstall({ artifacts: [a.file], positional: [], leave: MAP_IDS, yes: true,
+            var code = cmdInstall({ artifacts: [a.file], positional: [], leave: installedTools().map(function (t) { return t.id; }), yes: true,
                 otherSource: journal.changingSource, keepSafeMode: true });
             if (code) throw fail('map installation failed: ' + step.id);
         }

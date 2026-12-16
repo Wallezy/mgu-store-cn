@@ -48,7 +48,7 @@ func (u *updater) conflict(item O) string {
 
 // enqueue: item queued unless the same is queued or running; why it cannot be, or "".
 func (u *updater) enqueue(item O) string {
-	if u.mapLocked(unitOr(item)) && item["mapEdition"] == nil && item["op"] != "relay" && item["op"] != "restore" {
+	if u.mapLocked(queueUnit(item)) && item["mapEdition"] == nil && item["op"] != "relay" && item["op"] != "restore" {
 		return "use the map edition selector"
 	}
 	if m := u.editionMigration(); m != nil {
@@ -166,7 +166,7 @@ func (u *updater) request(id string, auto bool) any {
 		items = append(items, it)
 	}
 	for _, it := range items {
-		if u.mapLocked(unitOr(it)) {
+		if u.mapLocked(queueUnit(it)) {
 			return "update the selected map edition first"
 		}
 		if c := u.conflict(it); c != "" {
@@ -1000,6 +1000,10 @@ func (u *updater) next() {
 }
 
 func (u *updater) saveOrigins() {
+	// The deploy tool owns the map records until switchMap merges its result.
+	if u.busy["mapEdition"] != nil {
+		return
+	}
 	u.save(filepath.Join(u.conf["state_dir"], "origins.json"), toJSONIndent(u.origins, 1), true)
 }
 

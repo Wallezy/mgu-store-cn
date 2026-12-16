@@ -102,11 +102,23 @@ func (m *mapCatalog) managed() bool {
 	return m != nil && len(mapFeeds[m.active]) != 0
 }
 
+func queueUnit(item O) string {
+	return orStr(str(item, "unit"), unitOr(item))
+}
+
 func (u *updater) mapLocked(id string) bool {
 	if !cnEnabled(u.conf) || !mapMember(id) {
 		return false
 	}
-	return obj(u.origins[mapApp])["mapEdition"] != nil || u.asked(mapApp) && u.maps() != nil
+	if obj(u.origins[mapApp])["mapEdition"] != nil || u.busy["mapEdition"] != nil {
+		return true
+	}
+	for _, q := range u.queue {
+		if q["mapEdition"] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func mapRelease(entries []O) string {
@@ -207,7 +219,7 @@ func (u *updater) requestMap(key, release string) any {
 		return "map catalog changed, select again"
 	}
 	for _, queued := range append(append([]O{}, u.queue...), u.busy) {
-		if queued != nil && mapMember(unitOr(queued)) {
+		if queued != nil && mapMember(queueUnit(queued)) {
 			return "a map change is already in progress"
 		}
 	}
@@ -224,9 +236,8 @@ func (u *updater) requestMap(key, release string) any {
 }
 
 func (u *updater) checkMapPlan(m *mapCatalog, key string, entries []O) error {
-	for _, c := range m.rt.components {
-		id := str(c, "id")
-		if mapMember(id) && u.installedVersion(id, "") != "" {
+	for _, id := range append(append([]string{}, mapFeeds["cockpit"]...), mapFeeds["cards"]...) {
+		if u.installedVersion(id, "") != "" {
 			if holder := u.holder(id); holder != "" && holder != m.rt.def["id"] {
 				return errors.New(u.installedWhy(id, nil))
 			}
@@ -299,6 +310,12 @@ func (u *updater) mapTransaction(item O) error {
 			return err
 		}
 	}
+	// Downloads release the updater lock. A catalog refresh can supersede
+	// the selection while its packages are in flight.
+	now := u.maps()
+	if now == nil || now.rt != m.rt || now.active != m.active || mapRelease(now.entries(key)) != mapRelease(entries) {
+		return errors.New("map selection changed during download")
+	}
 	plan := O{"schema": 1, "source": item["source"], "edition": key, "before": m.active, "components": entries}
 	file := filepath.Join(dir, "plan.json")
 	if err := writeDurable(file, toJSON(plan)); err != nil {
@@ -319,13 +336,16 @@ func (u *updater) reloadMapOrigins() error {
 	if err != nil {
 		return err
 	}
-	for id, record := range u.origins {
-		if !mapMember(id) {
-			origins[id] = record
+	for id := range u.origins {
+		if mapMember(id) {
+			delete(u.origins, id)
 		}
 	}
-	u.origins = origins
-	u.saveOrigins()
+	for id, record := range origins {
+		if mapMember(id) {
+			u.origins[id] = record
+		}
+	}
 	return nil
 }
 
@@ -341,11 +361,17 @@ func (u *updater) recoverMapSwitch() {
 }
 
 func (u *updater) switchMap(item O) {
+	u.busy["mapEdition"] = item["mapEdition"]
 	err := u.mapTransaction(item)
-	if err == nil {
-		err = u.reloadMapOrigins()
-	} else {
+	if err != nil {
 		u.recoverMapSwitch()
+	}
+	// The deploy process commits origins atomically before returning. A
+	// terminated process may already have committed, so always re-read it.
+	if err == nil || exists(filepath.Join(u.conf["state_dir"], "origins.json")) {
+		if reload := u.reloadMapOrigins(); reload != nil {
+			err = reload
+		}
 	}
 	if err != nil {
 		u.errors[mapApp] = err.Error()
@@ -353,5 +379,6 @@ func (u *updater) switchMap(item O) {
 	}
 	u.refresh(false)
 	u.busy = nil
+	u.saveOrigins()
 	u.changed()
 }

@@ -385,6 +385,15 @@ function run() {
         app._restart();
         eq(sent.map(secretless), [{ op: 'reboot' }]);
         eq(sent[0].secret, 'deadbeef');
+        const map = { id: 'robertn_waze_cluster', installed: '0.7.3', mapEdition: 'legacy',
+            mapChoices: [{ key: 'cards', version: '1.4.0', release: 'verified-set' }] };
+        app._client.emit('state', Object.assign({}, ST, { github: false, busy: null, components: [comp(map)] }));
+        reset();
+        app._act({ do: 'map-select', id: map.id, edition: 'cards', release: 'outdated' });
+        eq(sent, [], 'stale map choices are ignored');
+        app._act({ do: 'map-select', id: map.id, edition: 'cards', release: 'verified-set' });
+        eq(sent.map(secretless), [{ op: 'map-select', id: map.id, edition: 'cards', release: 'verified-set' }]);
+        eq(sent[0].secret, 'deadbeef', 'map selection uses the Store secret');
         // while an install runs or waits: Restart head unit and its confirm step's Restart greyed out, and a press sends nothing
         app._client.emit('state', ST);
         return tick();

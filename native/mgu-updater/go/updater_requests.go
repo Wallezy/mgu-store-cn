@@ -144,6 +144,9 @@ func (u *updater) handle(req O, reply replyFn, c *client) any {
 	case "source-probe":
 		return u.sourceProbe(req, reply)
 	case "source-remove":
+		if u.busy["mapEdition"] != nil {
+			return "a map installation is in progress"
+		}
 		return u.sourceRemove(jsStr(req["id"]))
 	case "login-start":
 		return u.login.start()

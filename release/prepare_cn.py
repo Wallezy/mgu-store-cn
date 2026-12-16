@@ -315,7 +315,7 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
                     copy_file(icon, dest / entry["icon"])
             if repo == "idrive-apps" and map_editions:
                 from map_editions import include
-                include(pathlib.Path(map_editions), dest, result, catalogs)
+                include(pathlib.Path(map_editions).resolve(), dest, result, catalogs)
             copy_file(local / "catalog.json", dest / "source-catalog.json")
             source_rel = "source/" + catalog["commit"] + ".tar.gz"
             copy_file(archives[repo], dest / source_rel)

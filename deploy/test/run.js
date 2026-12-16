@@ -12792,6 +12792,11 @@ function testMapSwitch() {
     write(origin, JSON.stringify({ other: { source: 'extra' } }));
     r = select('legacy', 'official', original.slice(1));
     check('maps: incomplete sets are rejected before any install', r.status === 2 && installed(map) === '0.7.3', r.out);
+    write(origin, JSON.stringify({ stock_app: { source: 'extra', requires: { [renderer]: '0.9.9' } } }));
+    r = select('legacy', 'official', original);
+    check('maps: a shared renderer requirement prevents downgrading it before any write', r.status === 2 &&
+        r.out.includes('stock_app requires cluster-render 0.9.9') && installed(renderer) === '0.9.9', r.out);
+    write(origin, JSON.stringify({ other: { source: 'extra' } }));
     r = select('legacy', 'official', original);
     check('maps: explicit legacy downgrade preserves settings and unrelated ownership', r.status === 0 &&
         installed(renderer) === '0.9.7' && installed(map) === '0.7.2' && readJson(settings()).hud &&
@@ -12811,9 +12816,13 @@ function testMapSwitch() {
     r = select('cockpit', 'official', original);
     check('maps: return to official removes Cockpit companions', r.status === 0 && !installed('id7_cockpit_plus') &&
         !installed('cockpit-fullview') && installed(renderer) === '0.9.7' && readJson(settings()).hud, r.out);
+    const origins = readJson(origin);
+    origins.stock_app = { source: 'extra', requires: { [renderer]: '0.9.5' } };
+    write(origin, JSON.stringify(origins));
     r = select('official', 'remove', []);
-    check('maps: removal clears ownership and removes unshared components', r.status === 0 &&
-        !installed(map) && !installed(renderer) && !readJson(origin)[map] && readJson(origin).other.source === 'extra', r.out);
+    check('maps: removal clears ownership and leaves the shared renderer installed', r.status === 0 &&
+        !installed(map) && !installed(service) && installed(renderer) === '0.9.7' && !readJson(origin)[map] &&
+        readJson(origin).other.source === 'extra', r.out);
 }
 
 function testEditionMigration() {
