@@ -48,6 +48,9 @@ func (u *updater) conflict(item O) string {
 
 // enqueue: item queued unless the same is queued or running; why it cannot be, or "".
 func (u *updater) enqueue(item O) string {
+	if u.mapLocked(unitOr(item)) && item["mapEdition"] == nil && item["op"] != "relay" && item["op"] != "restore" {
+		return "use the map edition selector"
+	}
 	if m := u.editionMigration(); m != nil {
 		return migrationReason(m)
 	}
@@ -90,6 +93,18 @@ func (u *updater) incompatible(entry O) string {
 
 // request: an install of id queued, after the requirements it lacks; nil when queued (or the error kept on its row).
 func (u *updater) request(id string, auto bool) any {
+	if id == mapApp {
+		if m := u.maps(); m != nil && m.active != "legacy" {
+			key := m.active
+			if key == "" {
+				key = "official"
+			}
+			if auto {
+				return "map editions need an explicit install"
+			}
+			return u.requestMap(key, mapRelease(m.entries(key)))
+		}
+	}
 	if u.rebooting {
 		return "the head unit is restarting"
 	}
@@ -151,6 +166,9 @@ func (u *updater) request(id string, auto bool) any {
 		items = append(items, it)
 	}
 	for _, it := range items {
+		if u.mapLocked(unitOr(it)) {
+			return "update the selected map edition first"
+		}
 		if c := u.conflict(it); c != "" {
 			return c
 		}
@@ -677,6 +695,9 @@ func (u *updater) requiredAlone(id string, all *resolvedMap) []string {
 }
 
 func (u *updater) requestUninstall(id string, tools any) any {
+	if id == mapApp && u.maps().managed() {
+		return u.requestMap("remove", "")
+	}
 	if u.rebooting {
 		return "the head unit is restarting"
 	}
@@ -951,6 +972,11 @@ func (u *updater) next() {
 			u.next()
 		})
 		var handover bool
+		if item["mapEdition"] != nil && item["id"] == mapApp {
+			u.switchMap(item)
+			u.next()
+			return
+		}
 		switch item["op"] {
 		case "uninstall":
 			handover = u.uninstall(item)

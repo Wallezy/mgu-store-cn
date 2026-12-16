@@ -58,7 +58,7 @@ var os = require('os');
 process.umask(0o022);
 
 /* deploy/component.json's version; the release sets both. */
-var VERSION = '0.8.43';
+var VERSION = '0.8.44';
 var HERE = __dirname;
 var MGR_UID = Number(process.env.MGU_DEPLOY_MAINAPP_UID || 12201);
 
@@ -10248,6 +10248,238 @@ var outerInstall = null;
  * so does one with --keep-safe-mode (the updater's own repairs). Only the
  * outermost one settles it; one inside it (an app installed afresh) counts
  * towards it. */
+/* A map choice is installed under its upstream IDs. The journal, payloads
+ * and old settings are durable before the first change. The last write
+ * commits the new per-component origins together, including the choice. */
+var MAP_BASE = ['cluster-render', 'waze-on-cluster', 'robertn_waze_cluster'];
+var MAP_IDS = MAP_BASE.concat(['cockpit-fullview', 'id7_cockpit_plus', 'carplay-cards-pro']);
+var MAP_DIR = path.join(DEPLOY_DIR, 'map-switch');
+var MAP_JOURNAL = path.join(MAP_DIR, 'active.json');
+var MAP_ORIGINS = path.join(updaterDir(), 'state', 'origins.json');
+var MAP_SETTINGS = ['cluster-render/cluster-render.local.conf', 'waze-on-cluster/features.conf',
+    'waze-on-cluster/waze-on-cluster.local.conf', 'waze-on-cluster/map.state.conf',
+    'waze-on-cluster/state/waze-on-cluster.state.conf', 'waze-on-cluster/state/turn-card.state.conf'];
+
+function mapIds(choice) {
+    if (choice === 'official') return MAP_BASE;
+    if (choice === 'cards') return MAP_BASE.concat('carplay-cards-pro');
+    if (choice === 'cockpit') return MAP_BASE.concat(['cockpit-fullview', 'id7_cockpit_plus']);
+    if (choice === 'remove') return [];
+    throw refuse('unknown map edition');
+}
+function saveMapJournal(journal) {
+    writeAtomic(MAP_JOURNAL, JSON.stringify(journal) + '\n', 0o600);
+}
+function mapPackage(step, side, stage) {
+    var file = path.join(MAP_DIR, side, step.id + '.tgz');
+    if (sha256File(file) !== step[side]) throw fail('saved map artifact mismatch: ' + step.id);
+    var a = validateArtifact(file, stage);
+    if (a.id !== step.id || a.prepare) throw fail('invalid prepared map package: ' + step.id);
+    return a;
+}
+function saveMapSettings() {
+    return MAP_SETTINGS.map(function (name) {
+        var file = path.join(CFG.varOpt, name), st = lstatOrNull(file);
+        if (!st) return null;
+        if (!st.isFile() || st.size > 1024 * 1024) throw refuse('unreadable map setting: ' + name);
+        var data = fs.readFileSync(file);
+        writeAtomic(path.join(MAP_DIR, 'settings', name), data, 0o600);
+        return { sha: sha256Buf(data), mode: st.mode & 0o777, uid: st.uid, gid: st.gid };
+    });
+}
+function restoreMapSettings(saved) {
+    MAP_SETTINGS.forEach(function (name, i) {
+        var file = path.join(CFG.varOpt, name), st = lstatOrNull(file), entry = saved[i];
+        if (st && !st.isFile()) throw fail('map setting replaced by another object: ' + name);
+        if (!entry) {
+            if (st) fs.unlinkSync(file);
+            return;
+        }
+        var backup = path.join(MAP_DIR, 'settings', name);
+        if (sha256File(backup) !== entry.sha) throw fail('map setting backup differs: ' + name);
+        copyFileFd(backup, file, entry.mode, true);
+        if (!FAKE) fs.chownSync(file, entry.uid, entry.gid);
+    });
+}
+function checkMapRequirements(plan, entries, origins) {
+    var versions = {}, removed = {};
+    plan.components.forEach(function (c) { versions[c.id] = c.version; });
+    entries.forEach(function (s) { if (!s.after) removed[s.id] = true; });
+    function check(id, requires) {
+        Object.keys(requires).forEach(function (dep) {
+            if (!mapIsSelected(id) && MAP_IDS.indexOf(dep) < 0) return;
+            var v = versions[dep] || (!removed[dep] && (editionCurrent(dep) || {}).version);
+            if (!semverParts(requires[dep]) || !v || semverCmp(v, requires[dep]) < 0) {
+                throw refuse(id + ' requires ' + dep + ' ' + requires[dep]);
+            }
+        });
+    }
+    function mapIsSelected(id) { return !!versions[id]; }
+    plan.components.forEach(function (c) { check(c.id, c.requires); });
+    installedTools().concat(installedApps()).forEach(function (c) {
+        if (!removed[c.id] && !mapIsSelected(c.id)) check(c.id, requiresOf(c.id, (c.component || c.pkg).requires, origins));
+    });
+}
+function prepareMapSwitch(plan, folder, stage) {
+    var ids = mapIds(plan.edition), owner = editionOwnership(), origins = owner.origins;
+    if (plan.schema !== 1 || !Array.isArray(plan.components) || plan.components.length !== ids.length ||
+        owner.blocked.length || owner.owners['idrive-apps'] !== plan.source ||
+        (lstatOrNull(MAP_ORIGINS) && !readJsonOrNull(MAP_ORIGINS))) throw refuse('ambiguous map source or incomplete selection');
+    var active = (origins.robertn_waze_cluster || {}).mapEdition || (installedApp('robertn_waze_cluster') ? 'legacy' : '');
+    if (active !== plan.before || (plan.edition === 'remove' && !active)) throw refuse('map choice changed');
+    var targets = {}, steps = [], after = JSON.parse(JSON.stringify(origins));
+    plan.components.forEach(function (c, i) {
+        if (c.id !== ids[i] || !semverParts(c.version) || !c.artifact || !c.requires ||
+            c.artifact.name !== c.id + '@' + c.version + '.tgz') throw refuse('invalid map package');
+        var file = path.join(folder, c.artifact.name);
+        if (sha256File(file) !== c.artifact.sha256) throw refuse('map download differs: ' + c.id);
+        var a = validateArtifact(file, stage);
+        if (a.id !== c.id || a.version !== c.version || a.kind !== c.kind || incompatible(a) ||
+            (a.kind === 'tool' && foreignUnit(a.component))) throw refuse('incompatible map component: ' + c.id);
+        if (a.kind === 'app') a = checkSomeip(prepareApp(a));
+        targets[c.id] = a;
+        after[c.id] = { source: plan.source, requires: c.requires, mapEdition: plan.edition, mapSha: c.artifact.sha256 };
+    });
+    function record(id) {
+        var current = editionCurrent(id), a = targets[id], rec = origins[id];
+        if (!a && !current) return;
+        if (current && rec && rec.source !== plan.source) throw refuse(id + ': belongs to another source');
+        if (current && MAP_BASE.indexOf(id) < 0 && (!rec || !rec.mapEdition)) {
+            throw refuse(id + ': independently installed, remove it in its source first');
+        }
+        if (current && a && current.kind !== a.kind) throw refuse('incompatible map component kind: ' + id);
+        if (current && a && plan.edition === active &&
+            (semverCmp(a.version, current.version) < 0 ||
+             (a.version === current.version && rec && rec.mapSha !== after[id].mapSha))) {
+            throw refuse('map update would replace or downgrade a published version: ' + id);
+        }
+        if (!a) delete after[id];
+        if (a && current && editionMatches(a)) return;
+        var step = { id: id, before: null, after: null, phase: 'ready' };
+        if (current) {
+            var backup = editionOldPackage({ id: id }, stage);
+            step.before = sha256File(backup);
+            writeAtomic(path.join(MAP_DIR, 'before', id + '.tgz'), fs.readFileSync(backup), 0o600);
+            if (!a && current.kind === 'app') {
+                var data = path.join(appHome(current.uid), 'data');
+                if (lstatOrNull(data)) {
+                    var copy = path.join(MAP_DIR, 'data', id);
+                    copyTree(data, copy, true);
+                    step.dataUid = current.uid;
+                }
+            }
+        }
+        if (a) {
+            step.after = sha256File(a.file);
+            writeAtomic(path.join(MAP_DIR, 'after', id + '.tgz'), fs.readFileSync(a.file), 0o600);
+        }
+        steps.push(step);
+    }
+    MAP_IDS.slice().reverse().forEach(function (id) {
+        if (targets[id]) return;
+        if (plan.edition === 'remove' && id === 'cluster-render' &&
+            dependentsOf(id).some(function (other) { return MAP_IDS.indexOf(other) < 0; })) return;
+        record(id);
+    });
+    ids.forEach(record);
+    checkMapRequirements(plan, steps, origins);
+    return { schema: 1, firmware: unitInfo().firmware, settings: saveMapSettings(), steps: steps,
+        previous: origins, origins: after, changingSource: active !== plan.edition, phase: 'prepared' };
+}
+function applyMapStep(journal, step, restoring, stage) {
+    var side = restoring ? 'before' : 'after', other = restoring ? 'after' : 'before';
+    var current = editionCurrent(step.id);
+    if (!step[side]) {
+        if (current) {
+            if (restoring && !editionMatches(mapPackage(step, other, stage))) throw fail('unexpected map version: ' + step.id);
+            if (cmdUninstall({ positional: [step.id], yes: true })) throw fail('cannot remove ' + step.id);
+        }
+        return;
+    }
+    var a = mapPackage(step, side, stage);
+    if (!editionMatches(a)) {
+        if (current && a.kind === 'app' && semverCmp(a.version, current.version) <= 0) {
+            var fallback = mapPackage(step, other, stage).file;
+            var err = reinstallApp(installedApp(a.id), a.file, fallback, a.version, function (stash) {
+                step.stash = stash;
+                saveMapJournal(journal);
+            });
+            if (err) throw err;
+        } else {
+            var code = cmdInstall({ artifacts: [a.file], positional: [], leave: MAP_IDS, yes: true,
+                otherSource: journal.changingSource, keepSafeMode: true });
+            if (code) throw fail('map installation failed: ' + step.id);
+        }
+    }
+    if (!editionMatches(a)) throw fail('map installation verification failed: ' + step.id);
+    if (step.stash && lstatOrNull(step.stash.path) && !carryData(step.id, step.stash.path, step.stash.uid, true, true)) {
+        throw fail('map app settings recovery pending: ' + step.id);
+    }
+    if (restoring && step.dataUid !== undefined) {
+        var data = path.join(MAP_DIR, 'data', step.id);
+        if (lstatOrNull(data) && !carryData(step.id, data, step.dataUid, true, true)) throw fail('map data recovery pending');
+    }
+}
+function finishMapSwitch() {
+    fs.unlinkSync(MAP_JOURNAL);
+    fsyncDir(MAP_DIR);
+    rmrf(MAP_DIR);
+}
+function recoverMapSwitch(stage) {
+    if (!lstatOrNull(MAP_JOURNAL)) return;
+    var journal = readJson(MAP_JOURNAL);
+    if (journal.schema !== 1 || journal.firmware !== unitInfo().firmware ||
+        journal.steps.some(function (s) { return MAP_IDS.indexOf(s.id) < 0; })) throw refuse('map recovery needs the matching ID7 firmware');
+    if (journal.phase === 'committed') {
+        finishMapSwitch();
+        return;
+    }
+    journal.steps.slice().reverse().forEach(function (s) {
+        if (s.phase === 'ready' || s.phase === 'restored') return;
+        applyMapStep(journal, s, true, stage);
+        s.phase = 'restored';
+        saveMapJournal(journal);
+    });
+    restoreMapSettings(journal.settings);
+    writeAtomic(MAP_ORIGINS, JSON.stringify(journal.previous) + '\n', 0o600);
+    finishMapSwitch();
+}
+function cmdMapSwitch(args) {
+    confirmYes(args, 'change the selected instrument map');
+    if (unitInfo().hmi !== 'ID7') throw refuse('map selection needs iDrive 7');
+    var stage = editionStage();
+    try {
+        recoverMapSwitch(stage);
+        if (args.command === 'map-recover') return 0;
+        rmrf(MAP_DIR);
+        mkdirp(MAP_DIR, 0o700);
+        var file = path.resolve(args.positional[0]), plan = readJson(file);
+        var journal = prepareMapSwitch(plan, path.dirname(file), stage);
+        saveMapJournal(journal);
+        try {
+            journal.steps.forEach(function (s) {
+                s.phase = 'changing';
+                saveMapJournal(journal);
+                applyMapStep(journal, s, false, stage);
+                editionCheckpoint('map-' + s.id);
+                s.phase = 'done';
+                saveMapJournal(journal);
+            });
+            writeAtomic(MAP_ORIGINS, JSON.stringify(journal.origins) + '\n', 0o600);
+            journal.phase = 'committed';
+            saveMapJournal(journal);
+        } catch (e) {
+            recoverMapSwitch(stage);
+            throw fail(e.message + '; map selection restored');
+        }
+        finishMapSwitch();
+        return 0;
+    } finally {
+        rmrf(stage);
+        if (!lstatOrNull(MAP_JOURNAL)) rmrf(MAP_DIR);
+    }
+}
+
 function cmdInstall(args) {
     try {
         if (outerInstall) return installAll(args);
@@ -11768,9 +12000,10 @@ function main() {
 }
 function runCommand() {
     var args = parseArgs(process.argv.slice(2)), locked = false;
-    buildCaches = args.command === 'install' || args.command === 'rollback';
+    buildCaches = args.command === 'install' || args.command === 'rollback' || args.command === 'map-switch';
     var rootOnly = ['install', 'relay', 'setup', 'uninstall', 'remove-all', 'rollback', 'restore', 'fallback', 'updater-token', 'updater-sources', 'apply-pending',
-        'appmanager', 'verify', 'remove-unused', 'edition-plan', 'edition-migrate', 'edition-rollback', 'edition-verify', 'safe-mode']
+        'appmanager', 'verify', 'remove-unused', 'edition-plan', 'edition-migrate', 'edition-rollback', 'edition-verify', 'safe-mode',
+        'map-switch', 'map-recover']
         .indexOf(args.command) >= 0;
     try {
         if (args.readOnly && args.command !== 'status') throw refuse('--read-only is only for status');
@@ -11785,6 +12018,9 @@ function runCommand() {
             !(args.command === 'appmanager' && !args.positional[0]) && !(args.command === 'remove-all' && !args.yes) &&
             !(args.command === 'safe-mode' && args.positional[0] !== 'off')) {
             acquireLock(); locked = true;
+            if (lstatOrNull(MAP_JOURNAL) && args.command !== 'map-recover' && args.command !== 'map-switch') {
+                throw refuse('unfinished instrument map switch needs recovery');
+            }
             if (editionPending() &&
                 ['edition-status', 'edition-rollback', 'edition-verify', 'edition-plan'].indexOf(args.command) < 0) {
                 throw refuse('unfinished edition migration ' + editionPending() + '; inspect or recover it before another write');
@@ -11794,6 +12030,7 @@ function runCommand() {
             if (args.command === 'edition-migrate') return cmdEditionMigrate(args);
             if (args.command === 'edition-rollback') return cmdEditionRollback(args);
             if (args.command === 'edition-verify') return cmdEditionVerify(args);
+            if (args.command === 'map-switch' || args.command === 'map-recover') return cmdMapSwitch(args);
             try { cleanStale(); } catch (e) { warn('could not remove a killed run\'s files: ' + e.message); }
             var off = guardWhy();
             if (off) guardTrip(off);
@@ -11815,7 +12052,7 @@ function runCommand() {
         if (args.command === 'install') return args.older ? installOlder(args) : cmdInstall(args);
         if (args.command === 'status') {
             if (args.json) trackReads();
-            statusReadOnly = !!args.readOnly || !!editionPending();
+            statusReadOnly = !!args.readOnly || !!editionPending() || !!lstatOrNull(MAP_JOURNAL);
             syncMgrHome(); syncGuard(); syncApplyUnit(); syncStashes(); syncHeld(); syncAppHomes(); syncId7Parts(); syncCopies();
             var crashList, live, limits, listing, reloadBy = [];
             deferReload = true;

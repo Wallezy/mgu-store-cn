@@ -405,6 +405,54 @@ function settingsView(m) {
 
 /* ---- pages ---- */
 
+/* The three ID7 editions share one Store page and one install identity. */
+function mapLabels(edition) {
+    const language = require('./i18n.js').language();
+    const cn = language === 'zh-CN';
+    const tw = language === 'zh-TW';
+    const choose = cn ? '选择版本' : tw ? '選擇版本' : 'Choose edition';
+    const change = cn ? '切换版本' : tw ? '切換版本' : 'Switch edition';
+    const label = {
+        official: cn ? '官方原版' : tw ? '官方原版' : 'Original',
+        cockpit: 'Cockpit+',
+        cards: 'Cards Pro',
+        legacy: cn ? '国内融合版' : tw ? '國內整合版' : 'CN integrated'
+    };
+    const detail = {
+        official: cn ? '中央地图 · CarPlay 和 Android Auto' : tw ? '中央地圖 · CarPlay 和 Android Auto' : 'Central map · CarPlay and Android Auto',
+        cockpit: cn ? '全屏地图 · 仪表组件和 HUD' : tw ? '全螢幕地圖 · 儀表元件與 HUD' : 'FullView · instruments and HUD',
+        cards: cn ? '原版地图 · 高德和百度 CarPlay 导航卡片' : tw ? '原版地圖 · 高德和百度 CarPlay 導航卡片' : 'Original map · Amap and Baidu CarPlay cards'
+    };
+    return { label, detail, action: edition ? change : choose };
+}
+
+function mapChoices(c) {
+    if (!c || !Array.isArray(c.mapChoices)) return [];
+    const labels = mapLabels(c.mapEdition);
+    return c.mapChoices.map((o) => ({
+        key: o.key, release: o.release, active: o.key === c.mapEdition, update: o.update,
+        title: labels.label[o.key] + '  ' + o.version, sub: labels.detail[o.key], size: size(o.size)
+    }));
+}
+
+function mapsView(m, page) {
+    const c = rowOf(m, page);
+    const current = c && c.mapEdition;
+    const labels = mapLabels(current);
+    return {
+        title: { text: labels.action },
+        status: { text: current ? tr("Installed {0}", labels.label[current] + ' ' + c.installed) : (c && c.title || '') },
+        list: { items: mapChoices(c).map((option) => ({
+            id: option.key, title: option.title, sub: option.sub, plain: true, vicon: option.active ? 'check' : 'route',
+            iconColor: option.active ? GREEN : 'text', right: option.active ? 'chip:' + (option.update ? tr("Update") : tr("Installed")) : 'chevron',
+            chipColor: option.update ? BLUE : GREEN,
+            act: c.queued || busyOf(m) || (option.active && !option.update) ? null :
+                { do: 'open', page: { name: 'confirm', kind: 'map', id: c.id, key: option.key, release: option.release } }
+        })), empty: tr("Not listed") },
+        signIn: hidden, addToken: hidden, retry: hidden
+    };
+}
+
 function appView(m, page) {
     const c = rowOf(m, page);
     if (!c) {
@@ -494,6 +542,22 @@ function appView(m, page) {
         { vicon: 'clock', style: 'outline' }) : hidden;
     v.secondary = removable(c, busy) && !retryRemove ? button(tr("Remove"), { do: 'open', page: { name: 'confirm', kind: 'remove', id: c.id } },
         { vicon: 'trash', style: 'outline' }) : c.cancellable ? button(tr("Cancel"), { do: 'cancel', id: c.id }, { vicon: 'back', style: 'outline' }) : hidden;
+    if (mapChoices(c).length) {
+        const labels = mapLabels(c.mapEdition);
+        const select = button(labels.action, { do: 'open', page: Object.assign(pageOf(c), { name: 'maps' }) },
+            { vicon: 'route', style: 'primary', color: BLUE, disabled: !!busy || c.queued });
+        if (c.mapEdition) {
+            v.author.text = [labels.label[c.mapEdition], v.author.text].filter(Boolean).join(' · ');
+        }
+        if (!c.installed || (v.primary.hidden && !c.pendingReboot)) {
+            v.primary = select;
+        } else {
+            v.releaseNotes = Object.assign({}, select, { style: 'outline' });
+        }
+        if (!release && c.mapEdition !== 'legacy') {
+            v.desc.text = labels.detail[c.mapEdition] || mapChoices(c).map((o) => o.title).join(' · ');
+        }
+    }
     return v;
 }
 
@@ -506,7 +570,20 @@ function confirmView(m, page) {
     let line = '';
     let now = null;
     let also = hidden;
-    if (page.kind === 'remove') {
+    if (page.kind === 'map') {
+        const option = mapChoices(c).find((o) => o.key === page.key && o.release === page.release);
+        if (option) {
+            const labels = mapLabels(c.mapEdition);
+            title = option.active ? tr("Update to {0}", option.title) : tr("Install {0}", option.title);
+            line = [c.mapEdition && labels.label[c.mapEdition] + ' → ' + labels.label[option.key], option.size].filter(Boolean).join(' · ');
+            const action = option.active ? tr("Update") : c.installed ? labels.action : tr("Install");
+            now = button(action, { do: 'map-select', id: page.id, edition: option.key, release: option.release },
+                { vicon: 'arrowDown', style: 'primary', color: BLUE, disabled: !!busyOf(m) || c.queued });
+        } else {
+            title = tr("Not listed");
+            now = hidden;
+        }
+    } else if (page.kind === 'remove') {
         title = c ? tr("Remove {0} {1}?", named(m, c), c.installed || '').replace(' ?', '?') : tr("Remove?");
         now = button(tr("Remove"), { do: 'remove', id: page.id }, { vicon: 'trash', style: 'primary', color: RED });
         const tools = c ? requiredAlone(all, c) : [];
@@ -897,6 +974,7 @@ function view(m) {
     case 'usb': values = usbView(m); break;
     case 'settings': values = settingsView(m); break;
     case 'app': values = appView(m, page); break;
+    case 'maps': screen = 'pick'; values = mapsView(m, page); break;
     case 'confirm': values = confirmView(m, page); break;
     case 'source': values = sourceView(m, page.id); break;
     case 'offer': {
@@ -967,5 +1045,5 @@ function icons(v, st) {
     return out;
 }
 
-module.exports = { view, icons, typeKey, offerTag, wifiOf, proxyOf, TABS, FILTERS, restartShown, canRestart,
+module.exports = { view, icons, typeKey, offerTag, mapLabels, mapChoices, wifiOf, proxyOf, TABS, FILTERS, restartShown, canRestart,
     wifiLine, wifiNets, netLine, bandNote, scanningOf, GROUPS, groupLabel, groupInUse, preferStatus };

@@ -181,6 +181,14 @@ func cnValidateCatalog(def O, doc O) error {
 	prefix := base.ResolveReference(&url.URL{Path: "."}).Path
 	for _, x := range comps {
 		c := obj(x)
+		if editions, ok := c["mapEditions"]; ok {
+			if cnGroupOf(def).id != "idrive-apps" || c["id"] != mapApp {
+				return fmt.Errorf("map editions require the managed map entry")
+			}
+			if err := validateMapEditions(obj(editions)); err != nil {
+				return err
+			}
+		}
 		a := obj(c["artifact"])
 		resource := orStr(str(a, "url"), str(a, "name"))
 		urls := []string{resource}

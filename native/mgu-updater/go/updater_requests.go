@@ -21,11 +21,11 @@ import (
 	"time"
 )
 
-var privileged = []string{"reboot", "safe-mode-off", "uninstall", "rollback", "setup", "cancel", "source-add", "source-probe", "source-remove", "login-start",
+var privileged = []string{"map-select", "reboot", "safe-mode-off", "uninstall", "rollback", "setup", "cancel", "source-add", "source-probe", "source-remove", "login-start",
 	"login-cancel", "token-add", "token-remove", "web", "logs", "code-add", "code-remove", "uplink-prefer", "usb-phone", "wifi-enable", "wifi-5ghz",
 	"wifi-scan", "wifi-connect", "wifi-forget", "proxy-set", "stats"}
 
-var changes = []string{"install", "uninstall", "rollback", "setup"}
+var changes = []string{"map-select", "install", "uninstall", "rollback", "setup"}
 
 var (
 	kindRe  = regexp.MustCompile(`^[a-z]{0,16}$`)
@@ -111,6 +111,11 @@ func (u *updater) handle(req O, reply replyFn, c *client) any {
 	switch op {
 	case "status":
 		return nil
+	case "map-select":
+		if req["id"] != mapApp || req["edition"] == "remove" {
+			return "select a valid map edition"
+		}
+		return u.requestMap(str(req, "edition"), str(req, "release"))
 	case "check":
 		u.check(false, false, req["open"] == true)
 		return nil

@@ -256,7 +256,8 @@ function components(root = REPO) {
     const normalizeNotes = require(path.join(REPO, 'native/mgu-updater/js/catalog.js')).releaseNotesOf;
     out.forEach((c) => {
         if (notes[c.id]) {
-            const publishedNotes = notes[c.id].filter((n) => n.version !== NEXT);
+            // The updater displays the latest 16 releases. Keep the full history on disk.
+            const publishedNotes = notes[c.id].filter((n) => n.version !== NEXT).slice(0, 16);
             c.releaseNotes = normalizeNotes(publishedNotes, c.version);
             if (JSON.stringify(c.releaseNotes) !== JSON.stringify(publishedNotes) || !c.releaseNotes.length ||
                 c.releaseNotes[0].version !== c.version) {
@@ -840,8 +841,9 @@ function writePlan(root, steps) {
             if (!notes[p.c.id]) return;
             if (notes[p.c.id][0].version !== NEXT) throw new Error(`${p.c.id}: add concise CN notes with version "next" before release`);
             notes[p.c.id][0].version = p.version;
-            const normalized = require(path.join(REPO, 'native/mgu-updater/js/catalog.js')).releaseNotesOf(notes[p.c.id], p.version);
-            if (JSON.stringify(normalized) !== JSON.stringify(notes[p.c.id])) throw new Error(`${p.c.id}: invalid CN release notes`);
+            const published = notes[p.c.id].slice(0, 16);
+            const normalized = require(path.join(REPO, 'native/mgu-updater/js/catalog.js')).releaseNotesOf(published, p.version);
+            if (JSON.stringify(normalized) !== JSON.stringify(published)) throw new Error(`${p.c.id}: invalid CN release notes`);
         });
     }
 

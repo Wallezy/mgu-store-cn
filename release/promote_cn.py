@@ -186,6 +186,10 @@ def snapshot(root):
                 expected.add(repo + "/" + rel)
                 entry["icon"] = name
         catalogs[repo] = P.validate_catalog(local)
+    from map_editions import selected, validate
+    editions = selected(catalogs["idrive-apps"])
+    if editions is not None:
+        expected.update(validate(editions, root / "idrive-apps", catalogs))
     if set(files) != expected:
         raise ValueError("Snapshot inventory does not match catalogs and provenance")
     P.validate_dependencies(catalogs)

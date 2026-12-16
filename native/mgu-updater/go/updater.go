@@ -1959,6 +1959,7 @@ func (u *updater) makeState() O {
 	if u.conf["stats_url"] != "" {
 		statsState = u.stats.state()
 	}
+	rows = u.mapRows(rows)
 	rowsAny := make([]any, len(rows))
 	for i, r := range rows {
 		rowsAny[i] = r

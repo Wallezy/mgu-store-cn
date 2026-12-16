@@ -82,7 +82,7 @@ const i18n = require('./i18n.js');
 const { qrPng } = require('./qr.js');
 const { Drawn, DEPTHS } = require('./store_drawn.js');
 const { typeKey, wifiOf, proxyOf, restartShown, canRestart, offerTag, wifiLine, wifiNets, netLine, bandNote, scanningOf,
-    GROUPS, groupLabel, groupInUse, preferStatus } = require('./store_ui.js');
+    GROUPS, groupLabel, groupInUse, preferStatus, mapChoices, mapLabels } = require('./store_ui.js');
 const { githubEnabled, PHASE, percent, rowState, rowAction, groupState, statusLine, sourceLabel, sourceState,
     sourcesState, sourceActions, sourceChannel, sourceAccount, tokenLabel, tokenState, tokenSources, accountsState,
     loginStatus, loginCode, phoneState, phoneAddress, parseSource, pickOptions, probeStatus, neededBy, sourcesMessage, tokenMessage,
@@ -767,7 +767,7 @@ class Store extends OnlineApp {
         this._bind(C.srcRemoveCancel, () => this._closeState(S.sourceRemove));
         this._bind(C.srcRemoveConfirm, () => this._removeSource());
         this._bind(C.loginCancel, () => this._cancelSignIn());
-        this._bind(C.pickList, (row) => this._pickChannel(this._rows.pick[row]));
+        this._bind(C.pickList, (row) => this._mapPage ? this._pickMap(this._rows.pick[row]) : this._pickChannel(this._rows.pick[row]));
         this._bind(C.pickSignIn, () => this._signIn());
         this._bind(C.pickAddToken, () => this._pickAddToken());
         this._bind(C.pickRetry, () => this._probe());
@@ -1032,6 +1032,10 @@ class Store extends OnlineApp {
             this._drawn.push(act.page);
             break;
         case 'install': this._install(act.id); break;
+        case 'map-select':
+            this._drawn.closePage(isConfirm('map'));
+            this._selectMap(act);
+            break;
         case 'cancel': this._privileged({ op: 'cancel', id: act.id }); break;
         case 'cancel-all': this._privileged({ op: 'cancel', all: true }); break;
         case 'update-all': {
@@ -1191,7 +1195,8 @@ class Store extends OnlineApp {
         if (this._shutdownPromise) {
             return Promise.resolve();
         }
-        if (!githubEnabled(this._st) && [S.accounts, S.accountRemove, S.pick, S.login].indexOf(name) >= 0) {
+        if (!githubEnabled(this._st) && [S.accounts, S.accountRemove, S.pick, S.login].indexOf(name) >= 0 &&
+                !(name === S.pick && this._mapPage)) {
             return;
         }
         this._render();
@@ -1320,6 +1325,11 @@ class Store extends OnlineApp {
             return;
         }
         const action = rowAction(row, this._st.busy);
+        if (mapChoices(row).length && !row.queued && !this._st.busy) {
+            this._mapPage = { id: row.id };
+            this._openState(S.pick);
+            return;
+        }
         if (action === 'install') {
             this._install(row.id);
         } else if (action === 'setup') {
@@ -1327,6 +1337,32 @@ class Store extends OnlineApp {
         } else if (action === 'remove') {
             this._removeId = row.id;
             this._openPage('remove', { name: 'confirm', kind: 'remove', id: row.id });
+        }
+    }
+
+    _selectMap(act) {
+        const c = this._component(act.id);
+        if (c && !this._st.busy && !c.queued && mapChoices(c).some((o) => o.key === act.edition && o.release === act.release)) {
+            this._privileged({ op: 'map-select', id: act.id, edition: act.edition, release: act.release });
+        }
+    }
+
+    _pickMap(option) {
+        if (!option || !this._mapPage) return;
+        const id = this._mapPage.id;
+        if (option.key === 'remove') {
+            this._removeId = id;
+            this._openState(S.remove);
+        } else if (option.key === 'back') {
+            this._mapPage = { id };
+            this._render();
+        } else if (option.confirm) {
+            this._mapPage = null;
+            this._closeState(S.pick);
+            this._selectMap({ id, edition: option.key, release: option.release });
+        } else if (!option.active || option.update) {
+            this._mapPage.choice = option;
+            this._render();
         }
     }
 
@@ -2235,6 +2271,25 @@ class Store extends OnlineApp {
     }
 
     _renderPick() {
+        if (this._mapPage) {
+            const c = this._component(this._mapPage.id);
+            const choices = mapChoices(c);
+            const selected = this._mapPage.choice;
+            const target = selected && choices.find((o) => o.key === selected.key && o.release === selected.release);
+            const labels = mapLabels(c && c.mapEdition);
+            if (target) {
+                this._rows.pick = [{ key: 'back' }, Object.assign({}, target, { confirm: true })];
+                this._text(C.pickStatus, target.title + ' · ' + target.size);
+                this._renderList(C.pickList, [[tr("Cancel"), ''], [target.active ? tr("Update") : tr("Install"), target.title]]);
+            } else {
+                this._rows.pick = choices;
+                if (c && removable(c, this._st.busy)) choices.push({ key: 'remove', title: tr("Remove") });
+                this._text(C.pickStatus, c && c.mapEdition ? tr("Installed {0}", labels.label[c.mapEdition]) : labels.action);
+                this._renderList(C.pickList, choices.map((o) => [o.title, o.active ? tr("Installed") : o.sub || '']));
+            }
+            [C.pickSignIn, C.pickAddToken, C.pickRetry].forEach((k) => this._show(k, false));
+            return;
+        }
         const pick = githubEnabled(this._st) ? this._pick : null;
         const probe = pick ? pick.probe : null;
         const options = pickOptions(probe);

@@ -910,6 +910,9 @@ func (u *updater) commitTrial(trial string) {
 
 // run: the daemon. Locked.
 func (u *updater) run() error {
+	if cnEnabled(u.conf) {
+		u.recoverMapSwitch()
+	}
 	// the download and build folders an earlier run left, listed before this
 	// run can make its own: the clean-up below runs alongside its first check
 	downloads := u.fetcher.leftovers()

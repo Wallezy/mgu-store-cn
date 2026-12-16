@@ -842,6 +842,26 @@ eq(notesPage.values.releaseNotes.act.do, 'release-notes', 'history paging only c
 eq(notesPage.values.releaseNotes.act.page.notes, 1, 'history includes skipped releases');
 ok(text(screen('app-notes-history'), 'desc').includes('安全模式'), 'older notes retained');
 eq(screen('app-update').values.releaseNotes.hidden, true, 'old catalogs hide absent notes');
+const mapId = 'robertn_waze_cluster';
+const choices = ['official', 'cockpit', 'cards'].map((key, i) =>
+    ({ key, version: ['0.7.2', '0.9.29', '1.4.0'][i], release: key + '-release', size: 5000000 }));
+const mapState = { github: false, busy: null, distribution: 'walle-cn', components: [{ id: mapId, title: 'Maps on cluster',
+    kind: 'app', source: 'idrive-apps', installed: '0.7.3', version: '0.7.3', status: 'installed',
+    uninstallable: true, mapEdition: 'legacy', mapChoices: choices }] };
+const mapPage = (page, state) => screen('app-update', { stack: [{ name: 'main' }, page] }, state || mapState);
+const mapDetail = mapPage({ name: 'app', id: mapId });
+eq(mapDetail.values.primary.act.page.name, 'maps', 'legacy owners explicitly select their next map');
+const mapList = mapPage(mapDetail.values.primary.act.page);
+const switching = mapPage(mapDetail.values.primary.act.page, Object.assign({}, mapState, { busy: { id: 'other' } }));
+ok(switching.values.list.items.every((o) => !o.act), 'no switch during another installation');
+eq(mapList.values.list.items.map((o) => o.id), ['official', 'cockpit', 'cards'], 'three ID7 choices without GitHub');
+const mapPrompt = mapList.values.list.items[1].act.page;
+const mapConfirm = mapPage(mapPrompt);
+eq(mapConfirm.values.now.act, { do: 'map-select', id: mapId, edition: 'cockpit', release: 'cockpit-release' },
+    'the selected release is bound to the confirmation');
+eq(mapPage(Object.assign({}, mapPrompt, { release: 'other' })).values.now.hidden, true, 'stale choices cannot be confirmed');
+const currentMap = Object.assign({}, mapState, { components: [Object.assign({}, mapState.components[0], { mapEdition: 'cards' })] });
+eq(mapPage(mapDetail.values.primary.act.page, currentMap).values.list.items[2].act, null, 'the active up-to-date edition is selected');
 /* ---- offers: a status shows alone, wrapped inside the panel ---- */
 Object.keys(UNITS).forEach((u) => {
     const p = UNITS[u];

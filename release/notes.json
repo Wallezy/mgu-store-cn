@@ -1,6 +1,15 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.56",
+      "changes": [
+        "仪表盘地图支持原版、Cockpit+ 和 Cards Pro。",
+        "现有国内版按需切换，更新跟随选定方案。"
+      ],
+      "upstreamVersion": "0.9.53",
+      "cnRevision": 2
+    },
+    {
       "version": "0.9.55",
       "changes": [
         "改善更新队列取消与商店页面操作。",
@@ -129,6 +138,15 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.81",
+      "changes": [
+        "按所选地图方案检查和校验整套原包。",
+        "合并配套组件更新，避免不同来源相互覆盖。"
+      ],
+      "upstreamVersion": "0.8.77",
+      "cnRevision": 3
+    },
     {
       "version": "0.8.80",
       "changes": [
@@ -270,6 +288,15 @@
     }
   ],
   "mgu-deploy": [
+    {
+      "version": "0.8.44",
+      "changes": [
+        "支持仪表盘地图整套切换和降级迁移。",
+        "切换前保存原包和设置，安装失败时恢复。"
+      ],
+      "upstreamVersion": "0.8.42",
+      "cnRevision": 2
+    },
     {
       "version": "0.8.43",
       "changes": [

@@ -5,19 +5,19 @@
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
-      "version": "0.9.55",
+      "version": "0.9.56",
       "upstreamVersion": "0.9.53",
-      "cnRevision": 1
-    },
-    "mgu-updater": {
-      "version": "0.8.80",
-      "upstreamVersion": "0.8.77",
       "cnRevision": 2
     },
+    "mgu-updater": {
+      "version": "0.8.81",
+      "upstreamVersion": "0.8.77",
+      "cnRevision": 3
+    },
     "mgu-deploy": {
-      "version": "0.8.43",
+      "version": "0.8.44",
       "upstreamVersion": "0.8.42",
-      "cnRevision": 1
+      "cnRevision": 2
     },
     "mgu-render": {
       "version": "0.6.34",

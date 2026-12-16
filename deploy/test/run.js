@@ -12747,6 +12747,75 @@ function testMguInstallTiles() {
     }
 }
 
+function testMapSwitch() {
+    const root = donorRoot();
+    const dir = fs.mkdtempSync(path.join(T, 'map-'));
+    const map = 'robertn_waze_cluster';
+    const renderer = 'cluster-render';
+    const service = 'waze-on-cluster';
+    const file = path.join(dir, 'selection.json');
+    const origin = root.p('var/opt/mgu-updater/state/origins.json');
+    const installed = (id) => (root.status().components.find((c) => c.id === id) || {}).version;
+    const legacy = sourceArtifact('0.7.3', { id: map }, { 'label.txt': 'legacy' });
+    function tool(id, version, label) {
+        const packageDir = fs.mkdtempSync(path.join(T, 'map-tool-'));
+        const component = { id, kind: 'tool', version, title: id, description: '', units: [], enable: [], recmgr: [], restart: [],
+            files: [{ path: 'label', from: 'label', mode: '0644' }] };
+        write(path.join(packageDir, 'component.json'), JSON.stringify(component));
+        write(path.join(packageDir, 'label'), label);
+        const result = hu(['artifact', packageDir, '--out', dir]);
+        if (result.status) throw new Error(result.stderr);
+        return path.join(dir, id + '@' + version + '.tgz');
+    }
+    function item(id, version, requires = {}, app = false) {
+        const name = id + '@' + version + '.tgz';
+        if (app) fs.copyFileSync(sourceArtifact(version, { id }, { 'label.txt': id }), path.join(dir, name));
+        else tool(id, version, name);
+        return { id, kind: app ? 'app' : 'tool', version, requires, artifact: { name, sha256: sha256(fs.readFileSync(path.join(dir, name))) } };
+    }
+    const original = [item(renderer, '0.9.7'), item(service, '0.16.7', { [renderer]: '0.9.2' }),
+        item(map, '0.7.2', { [service]: '0.15.0' }, true)];
+    const cards = original.concat(item('carplay-cards-pro', '1.4.0', { [service]: '0.1.0' }));
+    const cockpit = [item(renderer, '2.9.11'), item(service, '2.9.8', { [renderer]: '2.9.11' }),
+        item(map, '0.7.1', { [service]: '2.9.8' }, true), item('cockpit-fullview', '1.1.0'),
+        item('id7_cockpit_plus', '0.9.29', { 'cockpit-fullview': '1.1.0' }, true)];
+    function select(before, edition, components, env) {
+        write(file, JSON.stringify({ schema: 1, source: 'idrive-apps', before, edition, components }));
+        return root.run(['map-switch', file, '--yes'], env);
+    }
+    let r = root.run(['install', '--artifact', legacy, '--artifact', tool(renderer, '0.9.9', 'CN'),
+        '--artifact', tool(service, '0.16.6', 'CN'), '--yes']);
+    check('maps: legacy setup', r.status === 0, r.out);
+    if (r.status) return;
+    const settings = () => path.join(root.home(root.status().components.find((c) => c.id === map).uid), 'data/settings.json');
+    write(settings(), '{"hud":true}');
+    write(origin, JSON.stringify({ other: { source: 'extra' } }));
+    r = select('legacy', 'official', original.slice(1));
+    check('maps: incomplete sets are rejected before any install', r.status === 2 && installed(map) === '0.7.3', r.out);
+    r = select('legacy', 'official', original);
+    check('maps: explicit legacy downgrade preserves settings and unrelated ownership', r.status === 0 &&
+        installed(renderer) === '0.9.7' && installed(map) === '0.7.2' && readJson(settings()).hud &&
+        readJson(origin).other.source === 'extra' && readJson(origin)[map].mapEdition === 'official', r.out);
+    if (r.status) return;
+    r = select('official', 'cards', cards);
+    check('maps: Cards Pro uses existing official services', r.status === 0 && installed('carplay-cards-pro') === '1.4.0', r.out);
+    r = select('cards', 'cockpit', cockpit, { MGU_DEPLOY_TEST_EDITION_STOP: 'map-waze-on-cluster' });
+    check('maps: interrupted after changing the map service', r.status === 86, r.out);
+    r = root.run(['map-recover', '--yes']);
+    check('maps: restart restores the set, including removed companion', r.status === 0 &&
+        installed('carplay-cards-pro') === '1.4.0' && installed(renderer) === '0.9.7' && installed(service) === '0.16.7' &&
+        readJson(origin)[map].mapEdition === 'cards', r.out);
+    r = select('cards', 'cockpit', cockpit);
+    check('maps: Cockpit replaces the complete set', r.status === 0 && installed('id7_cockpit_plus') === '0.9.29' &&
+        !installed('carplay-cards-pro') && installed(map) === '0.7.1', r.out);
+    r = select('cockpit', 'official', original);
+    check('maps: return to official removes Cockpit companions', r.status === 0 && !installed('id7_cockpit_plus') &&
+        !installed('cockpit-fullview') && installed(renderer) === '0.9.7' && readJson(settings()).hud, r.out);
+    r = select('official', 'remove', []);
+    check('maps: removal clears ownership and removes unshared components', r.status === 0 &&
+        !installed(map) && !installed(renderer) && !readJson(origin)[map] && readJson(origin).other.source === 'extra', r.out);
+}
+
 function testEditionMigration() {
     const id = 'robertn_waze_cluster';
     const old = sourceArtifact('1.2.3', { id }, { 'label.txt': 'old text' });
@@ -13276,6 +13345,7 @@ function testUpkeepAndSafety() {
 }
 
 const SUITES = [
+    testMapSwitch,
     testEditionMigration,
     testEditionToolMigration,
     testEditionHmiMigration,

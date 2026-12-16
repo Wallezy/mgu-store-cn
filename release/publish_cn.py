@@ -112,6 +112,9 @@ def validate_transition(old, new, old_root, new_root):
         return
     for repo in P.REPOS:
         before = P.read_json(old_root / repo / "catalog.json")
+        if repo == "idrive-apps":
+            from map_editions import check_transition, selected
+            check_transition(selected(before), selected(P.read_json(new_root / repo / "catalog.json")))
         after = {c["id"]: c for c in P.read_json(new_root / repo / "catalog.json")["components"]}
         for previous in before["components"]:
             current = after.get(previous["id"])

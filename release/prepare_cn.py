@@ -65,7 +65,7 @@ def verified(path, expected):
         raise ValueError("SHA-256 mismatch: " + path.name)
 
 
-def inspect_tar(path, commit=None, keep=()):
+def inspect_tar(path, commit=None, keep=(), *, cockpit=False):
     """Inspect without extraction; release/source input never becomes executable."""
     with tarfile.open(path, "r:gz") as archive:
         if commit is not None and archive.pax_headers.get("comment") != commit:
@@ -77,7 +77,9 @@ def inspect_tar(path, commit=None, keep=()):
             if name in files or index >= 100000:
                 raise ValueError("Duplicate or excessive archive members")
             files.add(name)
-            if "oap-sdk" in parts or parts[-2:] == ("javascript", "app.js"):
+            cockpit_main = cockpit and name == "package/javascript/app.js" and member.isfile()
+            if ("oap-sdk" in parts or "@oap/sdk" in name
+                    or (parts[-2:] == ("javascript", "app.js") and not cockpit_main)):
                 raise ValueError("Refusing bundled SDK or BMW-linked app: " + name)
             if not member.isfile() and not member.isdir():
                 raise ValueError("Archive links/special files are not supported: " + name)
@@ -90,6 +92,8 @@ def inspect_tar(path, commit=None, keep=()):
                 if member.size > 8 << 20:
                     raise ValueError("Oversized archive metadata")
                 selected[name] = archive.extractfile(member).read()
+        if cockpit and "package/javascript/app.js" not in files:
+            raise ValueError("Missing Cockpit+ main module")
         if commit is not None and "LICENSE" not in selected:
             raise ValueError("Source archive must include LICENSE at its root")
         return selected
@@ -217,7 +221,7 @@ def copy_file(source, target):
 
 
 def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, validation, output,
-            channel="stable"):
+            channel="stable", map_editions=None):
     """Pending snapshots support local integration; neither state permits publication."""
     if channel not in BASES:
         raise ValueError("Unknown CN release channel")
@@ -309,6 +313,9 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
                     verify_png(icon)
                     entry["icon"] = "icons/" + entry["iconSha256"] + "/" + entry["icon"]
                     copy_file(icon, dest / entry["icon"])
+            if repo == "idrive-apps" and map_editions:
+                from map_editions import include
+                include(pathlib.Path(map_editions), dest, result, catalogs)
             copy_file(local / "catalog.json", dest / "source-catalog.json")
             source_rel = "source/" + catalog["commit"] + ".tar.gz"
             copy_file(archives[repo], dest / source_rel)
@@ -355,6 +362,7 @@ def main():
                  "bootstrap-dir", "validation", "output"):
         parser.add_argument("--" + name, type=pathlib.Path, required=True)
     parser.add_argument("--channel", choices=tuple(BASES), default="stable")
+    parser.add_argument("--map-editions", type=pathlib.Path, help="Verified map_editions.py cache")
     args = parser.parse_args()
     try:
         manifest = prepare(**vars(args))
