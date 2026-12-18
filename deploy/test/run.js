@@ -8993,13 +8993,13 @@ function testMguInstallRobust() {
 
         // the log: what the run printed, under its command's name; a token never in it
         let u = unit();
-        let r = mguInstall(args.concat(['--token']), Object.assign({ input: `${TOKEN}\n` }, u.opts));
+        let r = mguInstall(args, Object.assign({ input: `${TOKEN}\n` }, u.opts));
         let text = r.log && fs.existsSync(r.log) ? fs.readFileSync(r.log, 'utf8') : '';
         check('mgu-install log: a run names its log first, in the logs folder, under its command',
             r.status === 0 && r.log && path.dirname(r.log) === INSTALL_LOGS && /^mgu-install-\d{8}-\d{6}-first-install\.log$/.test(path.basename(r.log)) &&
             r.stderr.startsWith(`Log: ${r.log}\n`), r.out.slice(-1500));
         check('mgu-install log: holds the command, what the run printed and how each step on the unit ended; no token',
-            text.startsWith(`mgu-install ${args.concat(['--token']).join(' ')}\n`) && text.includes('installing on 10.0.0.9:22') &&
+            text.startsWith(`mgu-install ${args.join(' ')}\n`) && text.includes('installing on 10.0.0.9:22') &&
             text.includes('built robertn_store') && /\[ssh: .*: exit 0\]/.test(text) && !text.includes(TOKEN), text.slice(0, 2000));
         check('mgu-install log: a run that succeeds does not point at it again', r.logHint === null, r.out.slice(-500));
         const old = fs.mkdtempSync(path.join(T, 'logs-'));
@@ -9083,14 +9083,14 @@ exec '${process.execPath}' '${path.join(HERE, 'fake_ssh_exec.js')}' "$@"
         check('mgu-install first-install: a download that gets no answer is given up and tried again',
             r.status === 0 && /\/blob\/\d+: no answer for 1 s; trying again \(2 of 3\)\n/.test(r.out), r.out.slice(0, 1500));
         u = unit();
-        gh.set(Object.assign({}, config, { fail: { '/blob/': 99 } }));
+        gh.set(Object.assign({}, config, { fail: { '/blob/0': 99 } }));
         r = mguInstall(args, Object.assign({}, u.opts, { env: quick }));
         check('mgu-install first-install: a download that keeps failing stops the run after three tries, nothing sent, the log named',
             r.status === 1 && (r.out.match(/trying again/g) || []).length === 2 && /mgu-install: .*\/blob\/\d+: HTTP 503\n/.test(r.out) &&
             !r.calls.some((a) => a[a.length - 1].includes('mgu-deploy-kit-')) && r.logHint === r.log, r.out.slice(-800));
-        gh.set(Object.assign({}, config, { fail: { '/repos/': 99 } }));
+        gh.set(Object.assign({}, config, { fail: { '/catalog.json': 99 } }));
         r = mguInstall(args, Object.assign({}, unit().opts, { env: quick }));
-        check('mgu-install first-install: GitHub answering 503 is tried three times',
+        check('mgu-install first-install: the CN catalog answering 503 is tried three times',
             r.status === 1 && (r.out.match(/HTTP 503; trying again/g) || []).length === 2, r.out.slice(-800));
     } finally {
         gh.stop();
