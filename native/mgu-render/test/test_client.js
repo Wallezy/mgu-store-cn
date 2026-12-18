@@ -189,7 +189,7 @@ if (process.env.MGU_PUBLISHED_CLIENT) {
         const st = [];
         c.on('state', (s) => st.push(s));
         c._event(X_STATE, u32([2, 1, 1, 0]));
-        assert.deepStrictEqual(st, [{ mode: 'embed', onScreen: true, front: true }]);
+        assert.deepStrictEqual(st, [{ mode: 'embed', onScreen: true, front: true, layout: 'page' }]);
     });
 }
 console.log(`test_client: ${pass} checks pass`);
