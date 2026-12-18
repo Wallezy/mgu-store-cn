@@ -85,13 +85,14 @@ else if (cmd.includes('grep -q -e --read-only')) { console.log('read-only'); }
 else if (cmd.includes('status --read-only')) { console.log('read-only fixture'); }
 else if (cmd.includes('grep -q remove-all')) { console.log('old'); }
 else if (cmd.includes('remove-all --json')) { fs.readFileSync(0); console.log(JSON.stringify({apps:[], tools:[]})); }
-else if (cmd.includes('/run.sh;')) { fs.writeFileSync(process.env.CN_TEST_STAGE, fs.readFileSync(0)); }
+else if (cmd.startsWith('set -f; L=/var/opt/mgu-deploy/lock;')) { console.log('fixture-boot'); }
+else if (cmd.includes('/run.sh')) { fs.writeFileSync(process.env.CN_TEST_STAGE, fs.readFileSync(0)); }
 else if (cmd.includes('status --json')) { console.log('active\\n{}'); }
 else { console.error('unexpected SSH fixture command: ' + cmd); process.exit(99); }
 `);
     fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nexec '${process.execPath}' '${fake}' "$@"\n`, { mode: 0o755 });
     const env = Object.assign({}, process.env, {
-        PATH: `${bin}:${process.env.PATH}`, CI: 'true',
+        PATH: `${bin}:${process.env.PATH}`, CI: 'true', MGU_INSTALL_LOG_DIR: bin,
         MGU_INSTALL_CATALOG: `${base}/catalog.json`,
         MGU_INSTALL_GITHUB_API: `${base}/forbidden-github`,
         CN_TEST_SSH_LOG: log, CN_TEST_STAGE: stage
