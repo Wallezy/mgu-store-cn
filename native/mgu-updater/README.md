@@ -238,6 +238,13 @@ an id wins. Sticks are only read, and no link on them is followed.
 
 ## Installing
 
+When a download, build or verified package needs disk space, the updater
+leaves 512 MiB and 2,048 inodes free. Concurrent downloads count against
+the same budget until cleanup finishes. An install short of space can
+discard downloaded Git blobs and check again. App data, rollback packages
+and credentials stay in place. The deploy tool checks the expanded files
+and destination filesystems independently.
+
 - Sources are read at start (after `first_check_s`, which also covers an
   uplink that comes up before then), every `check_interval_s`, when the
   uplink comes up, when a stick is put in, and on request (the Store,
@@ -284,6 +291,16 @@ else the installed component's recorded ones, else its listing's). Nothing
 of this installs unasked: an app goes back through the deploy tool's
 `install --older` (its data kept) only when asked from the Store or the
 phone page, for the listing being installed; a tool as any install.
+
+### DNS
+
+Settings → DNS in the Store and on the phone page is available when the
+uplink reports `dns`. Network (recommended) uses only the network's servers.
+Choosing Google, Cloudflare, Quad9 or a custom IPv4 address sends app lookups
+to that resolver across connections. Test connection checks the current DNS.
+Both the test and a provider selection make a fresh lookup and direct TLS
+connection to `github.com` as the download user, without credentials or a
+proxy. A failed check leaves the setting unchanged. Network needs no check.
 
 ### Through a proxy
 
@@ -383,7 +400,9 @@ goes back a page:
   with its password, Forget), the connection tried first and Phone over
   USB, the proxy, usage statistics, and Logs: the updater's log, the
   components' journals, `journal` and `system`, each shown, copied or
-  downloaded, and Download all logs (with the updater's state) as one file.
+  downloaded, Download all logs (with the updater's state) as one file, and
+  the archives the Store saved on the unit ("Saved logs"), newest first, each
+  downloaded.
 
 `journal` is the end of this boot's journal, the car's services included:
 its last 20000 lines, at most the newest 4 MB of them.
@@ -396,7 +415,86 @@ threads, state, uid, systemd unit and command line, busiest first; the
 same summed per unit; free space on `/`, `/var`, `/var/opt`, `/tmp` and
 `/run`; each network interface with its state, radio and IPv4 addresses,
 `/proc/net/wireless`, `iw dev` where the unit has `iw`, and the uplink's
-`status.json`; and the kernel's out-of-memory lines of the last 2 days.
+`status.json`; Wi-Fi power (below); and the kernel's out-of-memory lines of
+the last 2 days.
+
+**Wi-Fi power** is read from this boot's journal (`journalctl -b -o
+short-precise`) as the report is taken, line by line, within the report's
+25 s: the car's devicemanager switches the car's Wi-Fi off, and keeps it
+off, when connman's Wi-Fi or P2P is not powered just after it powers them
+on. It holds connman's lines that name a technology, power it on and off or
+follow its radio's block, and its P2P group failures (the last 300); the
+Wi-Fi driver's failures (Broadcom's and NXP's: a hung or crashed chip,
+firmware that did not load, commands that timed out) from the kernel's
+journal, else `dmesg`, the first 50 and the last 50 with how many were left
+out between, since once the chip is down the driver repeats a line for every
+command; and the uplink's lines about taking and giving back the car's Wi-Fi
+(the last 200). Each is matched from the start of the message and names no
+network. A part that cannot be read says why.
+
+The app UID section uses the last available deploy status, which may be
+older than the process samples. With a deploy tool that reports the sample
+time, compare timestamps before comparing two inventories. Each registered
+uid names its app or lists every claimant as a duplicate. Held uids have
+quota usage without a corresponding registry entry. The name comes from
+the home's package, with `source_tmp` for an unfinished install and `?`
+when the name is unknown. A held uid can still be in use. Reading the
+log triggers no cleanup. Usage statistics receive only the pool counts.
+
+#### App slots
+
+On the phone page, **Settings → App slots** lists unregistered homes
+from the inventory. **Preview** reads the current files and quotas.
+It can refuse a home even when it appears in the list. **Schedule recovery**
+confirms the exact preview for one home. The owner can cancel a pending
+request, including one deferred by safe mode. If an interruption or an
+error leaves a partial archive, the service checks the saved plan again
+at the next normal start. Canceling stops retries and keeps archived files
+in place.
+
+Recovery supports iDrive 7's 12203–12450 pool on encrypted public and
+personal storage. The active installation must have its own UID, a
+provisioning record and a matching UID map. Both package sources must
+identify the same app. The updater skips Store apps, unfinished installs,
+recent files, unknown owners, pending updates, conflicting registrations,
+open files and unexplained quota use. It never rewrites the registry.
+
+At the next boot, `mgu-uid-recovery.service` checks the selection again
+before MainApp starts. Each driver copy and the public home move into a
+private `.mgu-archive-<uid>-<key>` directory beside the original. Each
+archive keeps the original tree and an `owners.json` manifest identifying
+the files and directories whose owner changes to root to release the UID.
+The files stay on their encrypted volumes. Recovery frees an app slot,
+not disk space. There is no automatic archive expiry or restore action.
+The service clears quota only after the UID owns no more files and checks
+that the quota entry is gone. The phone page shows the last result.
+
+The process and thread tables include app IDs where MainApp's registry
+identifies the uid. The thread table shows up to 60 threads in order of time
+spent ready to run but waiting for a CPU. It samples Linux `schedstat`
+around the CPU measurement, only on request. A wait of zero can also mean
+that the kernel does not track it. Time blocked on I/O or locks is excluded.
+
+To keep the lead-up to a wireless reconnect when the journal rolls over,
+the updater keeps two histories in RAM, up to 512 entries each. It checks
+wireless interfaces every two seconds and records their names, interface
+indices, states, radios and system load on changes, after sleep and every
+30 seconds. A separate history follows selected connectivity and sleep
+services and relevant kernel messages. Restarting the updater clears both
+histories. It can recover some recent events from this boot's journal.
+
+### Saved logs
+
+The Store's **Save logs** (`logs-save`) writes one archive of what Download
+all logs holds (the updater's state, its log, each component's journal,
+`journal` and `system`), built by the updater, to `saved_logs`
+(`/var/opt/mgu-updater/logs`, root only): `mgu-logs-<n>-<UTC time>.txt.gz`,
+gzip, 0600. It is written only then. `<n>` goes up by one with each archive,
+and orders them: the unit's clock can be wrong. Of the archives the newest 5
+are kept, the older removed as a new one is written. The state's
+`savedLogs` lists them, newest first, and `logsSave` says how the last save
+went. The phone page downloads one by its name (`logs-read`), only one that
+`savedLogs` lists.
 
 Safe mode, the running install and GitHub sign-in show above them.
 Restart head unit and Phone access itself are only in the Store. Off by
@@ -553,10 +651,20 @@ whenever it changes (at most every
   while the uplink does not run.
 - `catalog`: the sources as one line: `checking` while any is read, `error`
   the first source that failed.
+- `capacity` reports storage on the updater state volume. `available`, `used`
+  and `reserved` are bytes. `filesFree` counts free inodes where supported.
+  `lowSpace` and `lowFiles` warn below twice the respective install reserves.
+  `uids` gives the last known app ID counts (same fields as in the usage
+  statistics). Unavailable readings are omitted. These local readings work
+  with statistics sharing off.
 - `mainappGuard`: why app changes wait for the next start of the head unit,
   else null.
 - `privacy`: app-privacy's state (`patched`, `restart-needed`, `unpatched`,
   `mismatch`, `unknown`, or `null` without the tool).
+- `savedLogs`: the saved log archives, newest first (`[{ "name", "size" }]`);
+  `logsSave`: the last Save logs since the updater started, `{ "status":
+  "saving" }`, `{ "status": "saved", "name" }` or `{ "status": "error",
+  "error" }`, else null ("Saved logs").
 - `rebooting`, `rebootError`: "Restarting the head unit". `safeMode`:
   `{ "at", "reason" }` while the deploy tool's safe mode keeps our tools off
   (deploy/README.md, "Safe mode"), else null.
@@ -586,12 +694,20 @@ sends it the state again.
 | `{"op":"code-add","source","code"}` | adds a code to an https source ("Codes"); refused with the source's status when it does not take it |
 | `{"op":"code-remove","source","id"}` | removes an https source's code and reads the source again |
 | `{"op":"login-start"}`, `{"op":"login-cancel"}` | GitHub sign-in, which adds a token |
+| `{"op":"dns-set","server"}` | `network`, `google`, `cloudflare`, `quad9` or an IPv4 address, reported as `uplink.dns` |
+| `{"op":"dns-test"}` | test the current resolver (`dnsTest` is `checking` while busy, briefly `connected` on success) |
 | `{"op":"proxy-set","url"}` | the proxy downloads go through (`""`: none), kept in `updater.local.conf`; the sources are read again |
 | `{"op":"web","enable":true\|false}` | the phone page on or off, kept across restarts |
 | `{"op":"logs","unit","lines"}` | `{"type":"logs","unit","text"}`: a journal (the updater's, the uplink's, the renderer's and the deploy tool's units; 1–1000 lines), or the phone page's `journal` or `system` ("Phone page") |
+| `{"op":"logs-save"}` | Save logs: an archive of the logs, written to `saved_logs`; the state's `logsSave` says how it went ("Saved logs") |
+| `{"op":"logs-read","name"}` | `{"type":"logs-file","name","data"}`: a saved archive (a `mgu-logs-<n>-<time>.txt.gz` file in `saved_logs`), base64 |
 | `{"op":"uplink-prefer","kind"}` | the uplink's preferred connection: `wifi`, `usb`, `phone` (`""` for none) ("The uplink") |
 | `{"op":"wifi-enable","on":true\|false}`, `{"op":"wifi-5ghz","on":true\|false}`, `{"op":"wifi-scan"}`, `{"op":"wifi-connect","ssid","psk"?}`, `{"op":"wifi-forget","ssid"}` | the uplink's Wi-Fi ("The uplink") |
 | `{"op":"usb-phone","on":true\|false}` | phones over USB used by the uplink or left alone ("The uplink") |
+
+The authenticated phone page uses `home-list`, `home-preview` (uid),
+`home-queue` (uid and preview key) and `home-cancel` (pending key).
+These requests return a `homes` reply or an error.
 
 A refused request gets `{"type":"error","op",…,"error"}`; one without the
 right secret, `"error":"forbidden"`. The direct answer to a request
@@ -650,7 +766,8 @@ js/catalog.js, js/sources.js, js/tar.js
 js/py/sitecustomize.py   a Python build's TLS: certificates checked without their dates
 js/client.js             socket client (Store app)
 go/webserve.go, go/web/  the phone page: its server (mgu-updaterd web-serve), page and script
-go/sysreport.go          the phone page's system snapshot
+go/sysreport.go          the phone page's system snapshot (go/wifipower.go: its Wi-Fi power part)
+go/savedlogs.go          the Store's saved log archives
 updater.conf             defaults
 systemd/mgu-updater.service
 component.json           the tool component (deploy tool format); its unit runs in safe mode

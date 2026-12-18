@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -130,6 +131,7 @@ type wifiBackend interface {
 	limited() map[string]bool                 // the saved networks on 2.4 GHz only
 	limit(ssid string, on bool) (bool, error) // a saved network on 2.4 GHz only or on every band; true: on 2.4 GHz only
 	joined() error
+	failure() string // why join's network has not joined, as the supplicant showed it; "" it showed nothing
 	reload() error
 	forget(ssid string) error
 	hold(h scanHold) bool // limits the supplicant's own scans; true: none
@@ -172,6 +174,8 @@ type wifiProvider struct {
 	linkKeep func(iface string) (linkState, error)
 	// booted asks whether the unit's start-up is over (carStarting).
 	booted func() (bool, error)
+	// p2pPowered asks connman whether its P2P technology is powered (carBack).
+	p2pPowered func() (bool, error)
 	// notify, when set, is called once the provider takes or gives back the
 	// interface (the service's firewall guards it meanwhile).
 	notify func()
@@ -206,6 +210,9 @@ type wifiProvider struct {
 	reqMu sync.Mutex // one request or tick talks to the supplicant at a time
 
 	// with reqMu held
+	stateDir  string
+	sleepDir  string
+	sleeping  bool
 	used      string // why the stock system uses the interface, "" free
 	usedSure  bool   // used is a finding, not a check that failed
 	usedAt    time.Time
@@ -219,6 +226,9 @@ type wifiProvider struct {
 	startWait bool      // carStarting held it back
 	startErr  bool      // carStarting logged that systemd can't be asked
 	wakeScan  bool      // the unit woke: our wpa_supplicant scans once (woke)
+	backAt    time.Time // carBack has held the radio since then, tick after tick; zero: not holding
+	backWait  bool      // carBack held it back
+	backHeld  bool      // carBack held it back this tick
 
 	mu        sync.Mutex
 	iface     string // the interface in use
@@ -250,12 +260,13 @@ func newWiFiProvider(c config, bin string) *wifiProvider {
 	mgu := &supplicant{bin: bin, iface: c.WiFiIf, conf: c.wpaConf(), ctrl: c.wpaCtrl(), local: c.wpaLocal()}
 	car := newCarSupplicant(carIfname, c.wpaConf(), c.wpaCtrl())
 	return &wifiProvider{
+		stateDir: c.StateDir, sleepDir: c.RunDir + "-sleep",
 		ownIf: c.WiFiIf, carIf: carIfname, bcmdhd: "/sys/module/bcmdhd",
 		proj: newProjection(), groupFreq: car.groupFreq, freqs: map[string]int{}, groupPhy: map[string]string{},
 		bands: map[string]int{}, dropped: map[string]bool{},
 		auto:  newAutoScan(c.wifiFreqsFile()),
 		iface: c.WiFiIf, sys: sysClassNet, proc: "/proc", record: c.wifiFile(), linkUp: wifiLinkUp, linkKeep: wifiLinkKeep,
-		booted: systemdBooted,
+		booted: systemdBooted, p2pPowered: connmanP2PPowered,
 		iftype: nl80211Iftype, dbusHas: dbusSupplicantHas, connmanConf: "/etc/connman/main.conf",
 		mgu: mgu, car: car, wpa: mgu,
 		wake: make(chan struct{}, 1), stopc: make(chan struct{}), done: make(chan struct{}), created: time.Now(),
@@ -331,19 +342,56 @@ func (p *wifiProvider) loop() {
 	}
 }
 
+// An up station holds a reference to moal even without an association.
+// systemd owns sleepDir across the driver's unload and reload, including
+// when the uplink starts during suspend. With reqMu held.
+func (p *wifiProvider) pauseForSleep(st wifiStatus) bool {
+	if p.wpa != wifiBackend(p.mgu) || !exists(p.sleepDir) {
+		return false
+	}
+	if !st.Enabled && !p.guarding() {
+		return false
+	}
+	p.sleeping = true
+	why := "preparing for sleep"
+	p.unavailable(&st, why)
+	p.publish(st)
+	p.release(errors.New(why), false)
+	return true
+}
+
+func (p *wifiProvider) initialStatus() wifiStatus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return wifiStatus{Enabled: p.enabled, Allow5: p.allow5, Networks: []wifiNetwork{}, Saved: []string{}}
+}
+
 func (p *wifiProvider) tick() {
 	p.reqMu.Lock()
 	defer p.reqMu.Unlock()
+	// a tick that does not hold the radio for P2P ends carBack's hold
+	defer func() {
+		if !p.backHeld {
+			p.backAt, p.backWait = time.Time{}, false
+		}
+		p.backHeld = false
+	}()
 	// a bad reply never ends the uplink
 	defer func() {
 		if r := recover(); r != nil {
 			logf("wifi: %v", r)
 		}
 	}()
-	p.mu.Lock()
-	st := wifiStatus{Enabled: p.enabled, Allow5: p.allow5, Networks: []wifiNetwork{}, Saved: []string{}}
-	p.mu.Unlock()
-	if p.auto.tick() {
+	st := p.initialStatus()
+	if p.pauseForSleep(st) {
+		return
+	}
+	if p.sleeping && st.Enabled && errors.Is(unix.Access(p.stateDir, unix.W_OK), unix.EROFS) {
+		// The driver is back before /var/opt is writable for the supplicant.
+		return
+	}
+	if p.auto.tick() || p.sleeping {
+		p.sleeping = false
 		p.woke()
 	}
 	switch {
@@ -408,6 +456,12 @@ func (p *wifiProvider) up(st *wifiStatus) {
 		p.unavailable(st, why)
 		return
 	}
+	if !owned {
+		if why := p.carBack(); why != "" {
+			p.unavailable(st, why)
+			return
+		}
+	}
 	err := p.own()
 	if err == nil {
 		err = p.wpa.ensure(p.proc)
@@ -438,12 +492,7 @@ func (p *wifiProvider) up(st *wifiStatus) {
 		// the car blocked the radio (connman blocks every WLAN rfkill when
 		// its Wi-Fi is switched off) or reloaded the driver (suspend): the
 		// supplicant can't scan until the interface is taken again
-		logf("wifi: taking %s again: %s", p.iface, why)
-		stable := p.wpa.upFor() >= wifiStable
-		p.release(errors.New(why), false)
-		if !stable {
-			p.failed(st, errors.New(why), false)
-		}
+		p.retake(st, why)
 		return
 	}
 	st.Networks, st.Saved, p.bands = p.wpa.networks()
@@ -498,13 +547,20 @@ func (p *wifiProvider) up(st *wifiStatus) {
 			p.mu.Unlock()
 			st.Link, st.SSID = "connecting", joining
 		case now.Sub(joinedAt) > joinTimeout:
+			why := p.wpa.failure()
+			if why == "" {
+				why = "timed out"
+				if _, seen := p.bands[joining]; !seen { // the latest scan has no row of it
+					why = "not found"
+				}
+			}
 			p.wpa.reload()
 			if !joinAuto {
 				p.mu.Lock()
-				p.err = fmt.Sprintf("could not join %s (wrong password, or out of range)", joining)
+				p.err = fmt.Sprintf("could not join %s (%s)", joining, why)
 				p.mu.Unlock()
 			}
-			logf("wifi: could not join %q", joining)
+			logf("wifi: could not join %q: %s", joining, why)
 			joining = ""
 		default:
 			if st.Link != "connected" {
@@ -725,6 +781,18 @@ func (p *wifiProvider) failed(st *wifiStatus, err error, lockout bool) {
 	}
 	p.failMsg = msg
 	st.Link, st.Error = "failed", &msg
+}
+
+// retake lets the interface go, lost under the supplicant, for the next
+// tick to take again; one lost within wifiStable of the supplicant's start
+// waits as a failure does. With reqMu held.
+func (p *wifiProvider) retake(st *wifiStatus, why string) {
+	logf("wifi: taking %s again: %s", p.iface, why)
+	stable := p.wpa.upFor() >= wifiStable
+	p.release(errors.New(why), false)
+	if !stable {
+		p.failed(st, errors.New(why), false)
+	}
 }
 
 // humanDuration: "30 s", "2 min".
@@ -994,9 +1062,16 @@ func (p *wifiProvider) release(why error, toCar bool) {
 	p.mu.Unlock()
 	if l != nil {
 		l.end(why)
+		wait := 3 * time.Second
+		if p.sleeping {
+			// Leave time in the helper's deadline for the supplicant
+			// and link down even if DHCP is still stopping.
+			wait = 150 * time.Millisecond
+		}
 		select {
 		case <-l.stop:
-		case <-time.After(3 * time.Second):
+		case <-time.After(wait):
+			logf("wifi: %s: still waiting for the uplink to close %s after %s", why, p.iface, wait)
 		}
 	}
 	if !owned {
@@ -1123,8 +1198,10 @@ func (p *wifiProvider) scan() error {
 		return nil
 	}
 	if why := p.lost(p.wpa.status()); why != "" {
-		p.usedAt = time.Time{}                        // the next tick looks at the car's use first
-		return fmt.Errorf("%s; taking it again", why) // the next tick does
+		// the next take looks at the car's use first
+		p.usedAt = time.Time{}
+		p.retake(&wifiStatus{}, why)
+		return fmt.Errorf("%s; taking it again", why)
 	}
 	return err
 }

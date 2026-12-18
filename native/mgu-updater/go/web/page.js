@@ -555,8 +555,8 @@ pages.settings = {
     var u = st.uplink;
     var w = wifiOf();
     var px = st.proxy;
-    if (!changed('settings', [(st.sources || []).length, (st.tokens || []).length, u ? [u.device, u.state, w && w.link, w && w.ssid] : null,
-      px || null, st.github, st.updater || null])) { return; }
+    if (!changed('settings', [(st.sources || []).length, (st.tokens || []).length, u ? [u.device, u.state, u.dns, w && w.link, w && w.ssid] : null,
+      px || null, st.github, st.stats || null, st.updater || null, asked.stats || null])) { return; }
     var slot = root.children[1];
     slot.textContent = '';
     var sourceRows = [navRow('source', 'Sources', String((st.sources || []).length), 'sources')];
@@ -567,9 +567,14 @@ pages.settings = {
     var net = [];
     if (w) { net.push(navRow('wifi', 'Wi-Fi', wifiState(w)[0], 'wifi')); }
     if (u) { net.push(navRow('route', 'Connection', u.device ? groupOf(u.device.kind) : 'Offline', 'connection')); }
+    if (u && u.dns) { net.push(navRow('globe', 'DNS', dnsLabel(u.dns), 'dns')); }
     if (px) { net.push(navRow('proxy', 'Proxy', px.on ? px.kind || 'On' : 'Off', 'proxy')); }
     if (net.length) { add(slot, el('h2', null, 'Internet'), list(net)); }
-    add(slot, el('h2', null, 'Troubleshooting'), list([navRow('logs', 'Logs', '', 'logs')]));
+    if (st.stats && typeof st.stats.on === 'boolean') {
+      add(slot, el('h2', null, 'Privacy'), list([switchRow('stats', 'stats', 'Share anonymous usage statistics', '', st.stats.on,
+        function (on) { return { op: 'stats', on: on }; })]));
+    }
+    add(slot, el('h2', null, 'Troubleshooting'), list([navRow('installed', 'App slots', '', 'homes'), navRow('logs', 'Logs', '', 'logs')]));
     slot.appendChild(el('p', 'foot', 'Updater ' + ((st.updater && st.updater.version) || '?')));
   }
 };
@@ -985,6 +990,52 @@ pages.connection = {
     }
   }
 };
+function dnsLabel(server) {
+  return { network: 'Network (recommended)', google: 'Google', cloudflare: 'Cloudflare', quad9: 'Quad9' }[server] || server;
+}
+pages.dns = {
+  title: 'DNS',
+  build: function (root) {
+    var form = el('form', 'addbox');
+    var input = el('input', 'field');
+    input.id = 'dnsValue';
+    input.placeholder = 'IPv4';
+    input.setAttribute('aria-label', 'Custom DNS address');
+    input.setAttribute('maxlength', '15');
+    input.setAttribute('inputmode', 'decimal');
+    add(form, input, el('button', 'btn primary', 'Save'));
+    form.onsubmit = function (ev) {
+      ev.preventDefault();
+      var v = input.value.trim();
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) { showError('Enter a valid IPv4 address'); return; }
+      op({ op: 'dns-set', server: v }).then(function (j) { if (j) { input.value = ''; } });
+    };
+    add(root, el('div', 'slot'), el('h2', null, 'Custom'), form);
+  },
+  update: function (root) {
+    var current = st.uplink && st.uplink.dns;
+    if (!changed('dns', [current, st.dnsTest])) { return; }
+    var slot = root.firstChild;
+    slot.textContent = '';
+    var busy = st.dnsTest === 'checking';
+    root.children[1].hidden = root.children[2].hidden = !current;
+    root.children[2].lastChild.disabled = busy;
+    if (!current) { slot.appendChild(el('div', 'empty', 'DNS settings unavailable')); return; }
+    var choices = ['network', 'google', 'cloudflare', 'quad9'];
+    if (choices.indexOf(current) < 0) { choices.push(current); }
+    var rows = choices.map(function (server) {
+      var row = button('', function () { op({ op: 'dns-set', server: server }); }, 'row link');
+      row.disabled = busy;
+      row.setAttribute('aria-pressed', String(current === server));
+      return add(row, add(el('span', 'glyph'), svg('globe')), add(el('span', 'txt'), el('span', 't', dnsLabel(server))),
+        server === current ? svg('check', 'chev on') : null);
+    });
+    var test = button(busy ? 'Checking…' : 'Test connection', function () { op({ op: 'dns-test' }); }, 'pill');
+    test.disabled = busy;
+    add(slot, list(rows), add(el('div', 'card state'), add(el('div', 'txt'),
+      el('span', 't', 'GitHub'), st.dnsTest === 'connected' ? el('span', 's green', 'Connected') : null), test));
+  }
+};
 pages.proxy = {
   title: 'Proxy',
   build: function (root) {
@@ -1016,12 +1067,57 @@ pages.proxy = {
   }
 };
 
+pages.homes = {
+  title: 'App slots',
+  build: function (root) {
+    function refresh() {
+      root.textContent = '';
+      var note = el('p', 'foot', 'Checking app slots…');
+      add(root, note);
+      return op({ op: 'home-list' }).then(function (j) {
+        if (!j) { note.textContent = 'App slots unavailable.'; return; }
+        note.textContent = j.pending || j.result || '';
+        note.hidden = !note.textContent;
+        if (j.pending) {
+          if (j.key) {
+            add(root, button('Cancel recovery', function () {
+              op({ op: 'home-cancel', key: j.key }).then(refresh);
+            }, 'btn wide quiet'));
+          }
+          return;
+        }
+        var rows = (j.held || []).map(function (h) {
+          var check = button('Preview', function () {
+            check.disabled = true;
+            op({ op: 'home-preview', uid: String(h.uid) }).then(function (r) {
+              check.disabled = false;
+              if (!r || !r.preview || page !== pages.homes) { return; }
+              ask({ title: 'Recover at next restart?', text: r.preview, buttons: [
+                { label: 'Schedule recovery', run: function () {
+                  return op({ op: 'home-queue', uid: String(h.uid), key: r.key }).then(function (a) {
+                    if (a) { refresh(); return true; }
+                  });
+                } }
+              ] });
+            });
+          }, 'pill');
+          return add(el('div', 'row'), add(el('span', 'txt'), el('span', 't', h.name), el('span', 's', 'UID ' + h.uid)), check);
+        });
+        add(root, el('h2', null, 'Homes without a registration'), list(rows, j.available ? 'No unregistered BMW app homes found.' : 'App inventory unavailable.'));
+      });
+    }
+    refresh();
+  },
+  update: function () {}
+};
+
 /* ---- logs ---- */
 
 function logName(src) { return src === 'updater' ? 'mgu-updater.log' : src + '.log'; }
-function save(name, text) {
+function save(name, text) { saveBlob(name, new Blob([text], { type: 'text/plain' })); }
+function saveBlob(name, blob) {
   var a = el('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a);
   a.click();
@@ -1038,6 +1134,23 @@ function copy(text) {
   try { ok = document.execCommand('copy'); } catch (e) { /* none */ }
   document.body.removeChild(t);
   showError(ok ? '' : 'Copy failed: use Download');
+}
+/* A log archive the Store saved on the car. */
+function saveArchive(name) {
+  showError('');
+  fetch('/api/saved?name=' + encodeURIComponent(name), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
+    .then(function (r) {
+      if (r.status === 401) { locked(); throw new Error(''); }
+      if (!r.ok) { return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ('HTTP ' + r.status)); }); }
+      return r.blob();
+    })
+    .then(function (b) { saveBlob(name, b); }, function (e) { showError(e.message); });
+}
+function archiveRow(l) {
+  var row = el('div', 'row link');
+  row.onclick = function () { saveArchive(l.name); };
+  add(row, add(el('span', 'glyph'), svg('logs')), add(el('span', 'txt'), el('span', 't', l.name)), el('span', 'val', size(l.size)));
+  return row;
 }
 var logShown = { src: null, text: '' };
 pages.logs = {
@@ -1082,16 +1195,24 @@ pages.logs = {
         tools.hidden = !logShown.text;
       }, function (e) { pre.textContent = e.message; });
     };
-    add(root, all, el('h2', null, 'One log'), pick, tools, pre);
+    var saved = el('div');
+    saved.id = 'logSaved';
+    add(root, all, saved, el('h2', null, 'One log'), pick, tools, pre);
   },
-  update: function () {},
+  update: function () {
+    var saved = Array.isArray(st.savedLogs) ? st.savedLogs : [];
+    if (!changed('logs', saved)) { return; }
+    var box = $('logSaved');
+    box.textContent = '';
+    if (saved.length) { add(box, el('h2', null, 'Saved on the car'), list(saved.map(archiveRow))); }
+  },
   leave: function () { var p = $('logPick'); p.hidden = true; document.body.appendChild(p); }
 };
 
 /* ---- navigation: tabs, pages pushed on them, the phone's Back ---- */
 
 var TABS = ['store', 'installed', 'settings'];
-var PARENT = { sources: 'settings', accounts: 'settings', wifi: 'settings', connection: 'settings', proxy: 'settings', logs: 'settings' };
+var PARENT = { sources: 'settings', accounts: 'settings', wifi: 'settings', connection: 'settings', dns: 'settings', proxy: 'settings', homes: 'settings', logs: 'settings' };
 var pushed = 0;
 function hashOf(r) { return '#/' + r.name + (r.id ? '/' + encodeURIComponent(r.id) : ''); }
 function fromHash() {

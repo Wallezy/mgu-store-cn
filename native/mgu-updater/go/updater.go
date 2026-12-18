@@ -208,6 +208,10 @@ type updater struct {
 	rebootErrT        *time.Timer
 	safeMode          any
 	secret            string
+	dnsTest           string
+	logsSaving        bool
+	logsSaveState     any
+	savedLogList      []savedLog
 	uplinkText        *string
 	uplink            any
 	storeSecretU      int
@@ -437,6 +441,7 @@ func newUpdater(conf map[string]string) *updater {
 		maxRepoBytes:   maxRepo, maxBuildBytes: maxBuild,
 		cacheDir: filepath.Join(conf["state_dir"], "index"),
 		batch:    newBatchCache(filepath.Join(conf["state_dir"], "blobs"))}
+	u.scratch.cache = u.ctx.batch
 	b := make([]byte, 32)
 	rand.Read(b)
 	u.secret = hex.EncodeToString(b)
@@ -1971,6 +1976,10 @@ func (u *updater) makeState() O {
 		"sources": sources, "tokens": tokens, "signin": u.conf["github_client_id"] != "", "signinApp": appInstall(u.conf["github_app_url"]),
 		"login": u.login.state(), "busy": nilO(u.busy), "rebooting": u.rebooting, "rebootError": u.rebootError, "safeMode": u.safeMode,
 		"components": rowsAny, "offers": u.offersState(rows)}
+	if u.dnsTest != "" {
+		st["dnsTest"] = u.dnsTest
+	}
+	st["capacity"] = capacity(u.conf["state_dir"], u.appUIDs)
 	if cnEnabled(u.conf) {
 		st["github"] = false
 		st["distribution"] = cnDistribution
@@ -1982,6 +1991,8 @@ func (u *updater) makeState() O {
 		delete(st, "stats")
 	}
 	st["web"] = u.web.state()
+	st["savedLogs"] = u.savedLogsNow()
+	st["logsSave"] = u.logsSaveState
 	return st
 }
 

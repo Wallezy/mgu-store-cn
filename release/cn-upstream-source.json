@@ -1,47 +1,47 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
+  "commit": "9dec538f529984af26528ca26baef6ccb17a4952",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
-      "version": "0.9.56",
-      "upstreamVersion": "0.9.53",
-      "cnRevision": 2
+      "version": "0.9.62",
+      "upstreamVersion": "0.9.61",
+      "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.81",
-      "upstreamVersion": "0.8.77",
-      "cnRevision": 3
+      "version": "0.8.89",
+      "upstreamVersion": "0.8.88",
+      "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.44",
-      "upstreamVersion": "0.8.42",
-      "cnRevision": 2
+      "version": "0.8.48",
+      "upstreamVersion": "0.8.47",
+      "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.6.34",
-      "upstreamVersion": "0.6.33",
+      "version": "0.7.1",
+      "upstreamVersion": "0.7.0",
       "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.23",
-      "upstreamVersion": "0.7.22",
+      "version": "0.7.31",
+      "upstreamVersion": "0.7.30",
       "cnRevision": 1
     },
     "app-privacy": {
-      "version": "1.8.1",
-      "upstreamVersion": "1.8.0",
+      "version": "1.8.2",
+      "upstreamVersion": "1.8.1",
       "cnRevision": 1
     }
   },
   "pathSources": {
-    "apps/robertn_store": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
-    "native/mgu-updater": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
-    "deploy": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
-    "native/app-privacy": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
-    "native/mgu-render": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2",
-    "native/mgu-uplink": "59c00c3dc2e73015f34f282c1c510ab68bfe77e2"
+    "apps/robertn_store": "9dec538f529984af26528ca26baef6ccb17a4952",
+    "native/mgu-updater": "9dec538f529984af26528ca26baef6ccb17a4952",
+    "deploy": "9dec538f529984af26528ca26baef6ccb17a4952",
+    "native/app-privacy": "9dec538f529984af26528ca26baef6ccb17a4952",
+    "native/mgu-render": "9dec538f529984af26528ca26baef6ccb17a4952",
+    "native/mgu-uplink": "9dec538f529984af26528ca26baef6ccb17a4952"
   },
   "excluded": [
     "external-statistics",

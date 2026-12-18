@@ -112,26 +112,27 @@ type fileSpec struct {
 }
 
 type fetchJob struct {
-	DenyGithub bool              `json:"denyGithub"`
-	URL        string            `json:"url"`
-	Headers    map[string]string `json:"headers"`
-	Dest       string            `json:"dest"`
-	MaxBytes   float64           `json:"maxBytes"`
-	DNS        []string          `json:"dns"`
-	Lease      string            `json:"lease"`
-	CA         string            `json:"ca"`
-	Method     string            `json:"method"`
-	Body       *string           `json:"body"`
-	Keep       []string          `json:"keep"`
-	ConnectMs  float64           `json:"connectMs"`
-	IdleMs     float64           `json:"idleMs"`
-	RetryMs    float64           `json:"retryMs"`
-	Proxy      string            `json:"proxy"`
-	Immutable  bool              `json:"immutable"`
-	Fresh      bool              `json:"fresh"`
-	Gunzip     bool              `json:"gunzip"`
-	Files      []fileSpec        `json:"files"`
-	Parallel   float64           `json:"parallel"`
+	DenyGithub  bool              `json:"denyGithub"`
+	URL         string            `json:"url"`
+	Headers     map[string]string `json:"headers"`
+	Dest        string            `json:"dest"`
+	MaxBytes    float64           `json:"maxBytes"`
+	DNS         []string          `json:"dns"`
+	ProbeSource string            `json:"probeSource"`
+	Lease       string            `json:"lease"`
+	CA          string            `json:"ca"`
+	Method      string            `json:"method"`
+	Body        *string           `json:"body"`
+	Keep        []string          `json:"keep"`
+	ConnectMs   float64           `json:"connectMs"`
+	IdleMs      float64           `json:"idleMs"`
+	RetryMs     float64           `json:"retryMs"`
+	Proxy       string            `json:"proxy"`
+	Immutable   bool              `json:"immutable"`
+	Fresh       bool              `json:"fresh"`
+	Gunzip      bool              `json:"gunzip"`
+	Files       []fileSpec        `json:"files"`
+	Parallel    float64           `json:"parallel"`
 
 	hasDNS bool
 	file   int // -1: not part of a set
@@ -250,8 +251,9 @@ func errCode(err error) string {
 }
 
 type connSettings struct {
+	probe     bool
 	proxy     string
-	dns       []string
+	dns       dnsConfig
 	ca        string
 	connectMs int
 }
@@ -460,6 +462,25 @@ func (s *connSettings) dial(ctx context.Context, addr string) (net.Conn, error) 
 	}
 	timeout := fmt.Sprintf("no connection in %d s", (connectMs+500)/1000)
 	lookup := lookupVia(s.dns)
+	if s.probe {
+		lookup = func(ctx context.Context, host string) (string, error) {
+			// A cached hit or an already open TLS connection proves nothing about the candidate.
+			const budget = 4 * time.Second
+			ctx, cancel := context.WithTimeout(ctx, budget)
+			defer cancel()
+			dns := s.dns
+			// Give each DHCP server a turn if the first drops queries.
+			dns.tryWait = budget / time.Duration(max(1, len(dns.Servers)))
+			ips, err := resolve4(ctx, dns, host)
+			if err != nil {
+				return "", err
+			}
+			if !isPublic(ips[0]) {
+				return "", errors.New("no public address")
+			}
+			return ips[0], nil
+		}
+	}
 	var raw net.Conn
 	var proxy *proxySpec
 	if s.proxy != "" {
@@ -544,7 +565,7 @@ type transportPool struct {
 	entries []*poolEntry // oldest first
 }
 
-func (p *transportPool) acquire(j *fetchJob, dns []string) *poolEntry {
+func (p *transportPool) acquire(j *fetchJob, dns dnsConfig) *poolEntry {
 	nk, _ := json.Marshal([]any{j.Proxy, dns})
 	netKey := string(nk)
 	caKey := ""
@@ -741,6 +762,31 @@ func get(j *fetchJob, tr *http.Transport, rawURL string, headers map[string]stri
 	return request(j, tr, rawURL, target, headers, hops, from, v)
 }
 
+// A download can spill to /var/opt. Keep it open only while writing so a
+// network wait cannot prevent the head unit from remounting it read-only.
+func writeDownload(path string, original os.FileInfo, offset int64, chunk []byte) (os.FileInfo, error) {
+	flags := os.O_WRONLY | os.O_APPEND | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	if original == nil && offset == 0 {
+		flags |= os.O_CREATE | os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil {
+		switch {
+		case !info.Mode().IsRegular() || original != nil && !os.SameFile(info, original):
+			err = errors.New("download file replaced")
+		case info.Size() != offset:
+			err = fmt.Errorf("download file has %d bytes, expected %d", info.Size(), offset)
+		case len(chunk) > 0:
+			_, err = f.Write(chunk)
+		}
+	}
+	return info, closeWritten(f, err)
+}
+
 func request(j *fetchJob, tr *http.Transport, rawURL string, target *url.URL, headers map[string]string, hops int, from int64, v *validator) *result {
 	host := target.Hostname()
 	post := hops == 0 && j.Method == "POST"
@@ -880,11 +926,7 @@ func request(j *fetchJob, tr *http.Transport, rawURL string, target *url.URL, he
 	if !partial {
 		resumeWith = validatorOf(j, res)
 	}
-	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-	if partial {
-		flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
-	}
-	out, err := os.OpenFile(j.Dest, flags, 0o600)
+	original, err := writeDownload(j.Dest, nil, bytes, nil)
 	if err != nil {
 		return fail(fmt.Sprintf("cannot write %s: %v", j.Dest, err))
 	}
@@ -917,7 +959,7 @@ func request(j *fetchJob, tr *http.Transport, rawURL string, target *url.URL, he
 			}
 		}
 		if n > 0 {
-			if _, werr := out.Write(buf[:n]); werr != nil {
+			if _, werr := writeDownload(j.Dest, original, bytes, buf[:n]); werr != nil {
 				failure = fail(fmt.Sprintf("cannot write %s: %v", j.Dest, werr))
 				break
 			}
@@ -952,9 +994,6 @@ func request(j *fetchJob, tr *http.Transport, rawURL string, target *url.URL, he
 		}
 	}
 	wd.stop()
-	if cerr := out.Close(); cerr != nil && failure == nil {
-		failure = fail(fmt.Sprintf("cannot write %s: %v", j.Dest, cerr))
-	}
 	if failure == nil && ((gunzip && wireTotal != nil && raw.n != *wireTotal) || (!gunzip && total != nil && bytes != *total)) {
 		failure = retryable("connection closed mid-download")
 	}
@@ -1043,14 +1082,14 @@ func download(j *fetchJob) map[string]any {
 			}
 		}
 		// the network's servers now: a network joined since the job started has its own
-		dns := j.DNS
+		dns := dnsConfig{Servers: j.DNS}
 		var r *result
 		if j.Lease != "" {
 			dns = leaseDNS(j.Lease)
 		} else if !j.hasDNS {
-			dns = []string{}
+			dns.Servers = []string{}
 		}
-		if dns == nil {
+		if dns.Servers == nil {
 			r = &result{out: map[string]any{"error": "no internet (the uplink is down)"}, retry: true}
 		} else {
 			e := j.pool.acquire(j, dns)
@@ -1182,6 +1221,15 @@ func downloadAll(j *fetchJob) map[string]any {
 }
 
 func runJob(j *fetchJob) map[string]any {
+	if j.ProbeSource != "" {
+		s := connSettings{probe: true, dns: dnsConfig{Servers: j.DNS, Source: j.ProbeSource}, ca: j.CA, connectMs: 8000}
+		c, err := s.dial(context.Background(), "github.com:443")
+		if err != nil {
+			return map[string]any{"error": err.Error()}
+		}
+		c.Close()
+		return map[string]any{"done": true}
+	}
 	if j.Files != nil {
 		return downloadAll(j)
 	}

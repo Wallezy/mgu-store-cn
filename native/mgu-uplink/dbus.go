@@ -26,6 +26,7 @@ const (
 	dbusNoAutoStart  = 0x2
 	dbusMethodReturn = 2
 	dbusError        = 3
+	dbusSignal       = 4
 
 	dbusFieldPath        = 1
 	dbusFieldInterface   = 2
@@ -94,11 +95,14 @@ func dbusCall(timeout time.Duration, dest, path, iface, member string, args ...s
 
 // dbusConn is one connection to the system bus. Each call has the
 // connection's timeout; any error but an error reply leaves it unusable.
+// signal, when set, gets the signals that arrive while a call waits for
+// its reply.
 type dbusConn struct {
 	c       net.Conn
 	r       *bufio.Reader
 	timeout time.Duration
 	serial  uint32
+	signal  func(dbusMsg)
 }
 
 func dialBus(timeout time.Duration) (*dbusConn, error) {
@@ -145,7 +149,7 @@ func (b *dbusConn) hello() error {
 }
 
 // call sends a method call with args encoded as sig and returns the reply's
-// values. Signals and replies to other calls are skipped.
+// values. Signals go to signal; replies to other calls are skipped.
 func (b *dbusConn) call(dest string, path objPath, iface, member, sig string, args ...any) ([]any, error) {
 	b.serial++
 	m, err := dbusMessage(b.serial, dest, path, iface, member, sig, args)
@@ -160,6 +164,9 @@ func (b *dbusConn) call(dest string, path objPath, iface, member, sig string, ar
 		msg, err := dbusRead(b.r)
 		if err != nil {
 			return nil, b.wrap(err)
+		}
+		if msg.typ == dbusSignal && b.signal != nil {
+			b.signal(msg)
 		}
 		if msg.replyTo != b.serial || msg.typ != dbusMethodReturn && msg.typ != dbusError {
 			continue
@@ -210,9 +217,10 @@ func dbusMessage(serial uint32, dest string, path objPath, iface, member, sig st
 	}
 	m := h.b
 	var flags byte
-	if dest == wpaDBus || strings.HasPrefix(dest, ":") {
+	if dest == wpaDBus || dest == connmanDBus || strings.HasPrefix(dest, ":") {
 		// a call must never start the car's wpa_supplicant (the firmware
-		// has a D-Bus activation file for it); a unique name starts nothing
+		// has a D-Bus activation file for it) or connman; a unique name
+		// starts nothing
 		flags = dbusNoAutoStart
 	}
 	copy(m, []byte{'l', dbusMethodCall, flags, 1})

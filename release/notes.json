@@ -1,6 +1,15 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.62",
+      "changes": [
+        "按来源筛选应用，查看存储空间和可用应用名额。",
+        "支持保存日志及设置网络 DNS。"
+      ],
+      "upstreamVersion": "0.9.61",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.56",
       "changes": [
         "仪表盘地图支持原版、Cockpit+ 和 Cards Pro。",
@@ -138,6 +147,15 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.89",
+      "changes": [
+        "安装前检查存储空间，回收中断安装的暂存文件。",
+        "支持保存诊断日志和恢复应用名额。"
+      ],
+      "upstreamVersion": "0.8.88",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.81",
       "changes": [
@@ -289,6 +307,14 @@
   ],
   "mgu-deploy": [
     {
+      "version": "0.8.48",
+      "changes": [
+        "改善安装空间检查、异常重启恢复及安全模式判断。"
+      ],
+      "upstreamVersion": "0.8.47",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.44",
       "changes": [
         "支持仪表盘地图整套切换和降级迁移。",
@@ -413,6 +439,14 @@
   ],
   "mgu-render": [
     {
+      "version": "0.7.1",
+      "changes": [
+        "支持应用内嵌宽屏布局，减少布局切换时的缓冲区占用。"
+      ],
+      "upstreamVersion": "0.7.0",
+      "cnRevision": 1
+    },
+    {
       "version": "0.6.34",
       "changes": [
         "改善图形缓冲区边界与渲染稳定性。",
@@ -524,6 +558,14 @@
   ],
   "mgu-uplink": [
     {
+      "version": "0.7.31",
+      "changes": [
+        "改善 Wi-Fi 连接、休眠恢复及 DNS 路由。"
+      ],
+      "upstreamVersion": "0.7.30",
+      "cnRevision": 1
+    },
+    {
       "version": "0.7.23",
       "changes": [
         "改善网络配置与连接会话处理。",
@@ -593,6 +635,14 @@
     }
   ],
   "app-privacy": [
+    {
+      "version": "1.8.2",
+      "changes": [
+        "同步应用身份与注册管理更新。"
+      ],
+      "upstreamVersion": "1.8.1",
+      "cnRevision": 1
+    },
     {
       "version": "1.8.1",
       "changes": [

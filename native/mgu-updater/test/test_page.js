@@ -8,7 +8,8 @@
  * it could not ask about and asks again after a failure; a /tree/ address
  * and a catalog URL are added at once; an app's page sends its actions,
  * Remove through its confirm step; a switch shows what was asked until the
- * state says so; an icon is fetched once. Node 8+.
+ * state says so; an icon is fetched once; Logs lists the archives the Store
+ * saved, each downloaded by its name. Node 8+.
  *
  *   node test/test_page.js
  */
@@ -65,23 +66,35 @@ const listeners = {};
 global.window = { addEventListener(k, fn) { listeners[k] = fn; }, scrollTo() {} };
 let ticker = null;
 global.setInterval = (fn) => { ticker = fn; return 0; };
-global.URL = { createObjectURL: () => 'blob:x', revokeObjectURL() {} };
+const blobs = [];
+global.URL = { createObjectURL: (b) => { blobs.push(b); return 'blob:x'; }, revokeObjectURL() {} };
 byId('sheet').hidden = true;
 byId('logSrc').options = [{ value: 'updater' }];
 ['back', 'logPick', 'logForm'].forEach(byId);
 
 const sent = [];
+let queued = false;
 const pending = [];
 let iconFetches = 0;
+const archives = [];
 let state = { updater: { version: 'x' }, online: true, catalog: {}, sources: [], tokens: [], components: [] };
 global.fetch = (p, o) => {
     if (/^\/api\/icon/.test(p)) {
         iconFetches++;
         return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve({}) });
     }
+    if (/^\/api\/saved/.test(p)) {
+        archives.push([p, o.headers.Authorization]);
+        return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve({ archive: p }) });
+    }
     const body = o && o.body ? JSON.parse(o.body) : null;
     if (body) { sent.push(body); }
-    const reply = body && body.op === 'source-probe' ? new Promise((r, j) => pending.push({ r, j })) :
+    if (body && body.op === 'home-queue') { queued = true; }
+    if (body && body.op === 'home-cancel') { queued = false; }
+    const reply = body && body.op === 'home-list' ? Promise.resolve(queued ? { pending: 'Scheduled', key: 'ticket' } :
+        { held: [{ uid: 12448, name: 'stock' }] }) :
+        body && body.op === 'home-preview' ? Promise.resolve({ preview: 'Archive stock', key: 'ticket' }) :
+        body && body.op === 'source-probe' ? new Promise((r, j) => pending.push({ r, j })) :
         Promise.resolve(body ? { ok: true } : state);
     return reply.then((j) => ({ status: 200, ok: true, json: () => Promise.resolve(j) }),
         (e) => ({ status: 502, ok: false, json: () => Promise.resolve({ error: e.message }) }));
@@ -239,6 +252,23 @@ const picks = () => els.pickList.children.map((r) => r.textContent);
     assert.strictEqual(sent.length, 0);
     assert.strictEqual(els.addNote.textContent, 'Not owner/repo or https://host/path');
 
+    els['tab-settings'].onclick();
+    tap('App slots');
+    await settle();
+    sent.length = 0;
+    tap('Preview');
+    await settle();
+    assert.deepStrictEqual(sent, [{ op: 'home-preview', uid: '12448' }]);
+    assert.strictEqual(els.sheetText.textContent, 'Archive stock');
+    tap('Schedule recovery', els.sheetBtns);
+    await settle();
+    assert.deepStrictEqual(sent[1], { op: 'home-queue', uid: '12448', key: 'ticket' });
+    assert.strictEqual(els.sheet.hidden, true);
+    tap('Cancel recovery');
+    await settle();
+    assert.deepStrictEqual(sent[3], { op: 'home-cancel', key: 'ticket' });
+    assert(byText('Preview'));
+
     // Installed: an app's row opens its page; Update, and Remove through its confirm step with the tools only it uses
     sent.length = 0;
     state = Object.assign({}, state, { components: [
@@ -301,5 +331,60 @@ const picks = () => els.pickList.children.map((r) => r.textContent);
     await settle();
     assert(!byText('GitHub accounts'));
     assert(byText('Sources'));
+    sent.length = 0;
+    state = Object.assign({}, state, { stats: { on: true } });
+    await pollNow();
+    assert.strictEqual(els.stats.checked, true);
+    els.stats.checked = false;
+    els.stats.onchange();
+    await settle();
+    assert.deepStrictEqual(sent.filter((b) => b.op === 'stats'), [{ op: 'stats', on: false }]);
+    assert.strictEqual(els.stats.checked, false, 'not back to the state from before');
+    await pollNow();
+    assert.strictEqual(els.stats.checked, false, 'nor after a poll from before');
+    state = Object.assign({}, state, { stats: { on: false } });
+    await pollNow();
+    assert.strictEqual(els.stats.checked, false);
+    assert(!byText('DNS'));
+    state.uplink = { dns: 'network' };
+    await pollNow();
+    sent.length = 0;
+    tap('DNS');
+    tap('Google');
+    await settle();
+    state.uplink.dns = 'google';
+    await pollNow();
+    assert.strictEqual(byText('Google').getAttribute('aria-pressed'), 'true');
+    const custom = els.dnsValue;
+    custom.value = 'network';
+    custom.parentNode.onsubmit({ preventDefault() {} });
+    assert.strictEqual(els.err.textContent, 'Enter a valid IPv4 address');
+    custom.value = '192.168.1.1';
+    custom.parentNode.onsubmit({ preventDefault() {} });
+    await settle();
+    tap('Test connection');
+    await settle();
+    state.online = false;
+    await pollNow();
+    tap('Network (recommended)');
+    assert.deepStrictEqual(sent, [{ op: 'dns-set', server: 'google' }, { op: 'dns-set', server: '192.168.1.1' },
+        { op: 'dns-test' }, { op: 'dns-set', server: 'network' }]);
+
+    // Logs: the saved archives, as the state lists them (newest first), each downloaded with the token
+    els['tab-settings'].onclick();
+    await settle();
+    tap('Logs');
+    await settle();
+    assert(!byText('mgu-logs-'), 'no archives: no list');
+    state = Object.assign({}, state, { savedLogs: [{ name: 'mgu-logs-0012-20261217T081500Z.txt.gz', size: 412345 },
+        { name: 'mgu-logs-0011-20261216T070000Z.txt.gz', size: 2048 }] });
+    await pollNow();
+    const rows = all(els.view).filter((n) => n.onclick && /^mgu-logs-/.test(n.textContent)).map((n) => n.textContent);
+    assert.deepStrictEqual(rows, ['mgu-logs-0012-20261217T081500Z.txt.gz403 KB', 'mgu-logs-0011-20261216T070000Z.txt.gz2 KB']);
+    blobs.length = 0;
+    tap('mgu-logs-0011-');
+    await settle();
+    assert.deepStrictEqual(archives, [['/api/saved?name=mgu-logs-0011-20261216T070000Z.txt.gz', 'Bearer abc']]);
+    assert.deepStrictEqual(blobs, [{ archive: '/api/saved?name=mgu-logs-0011-20261216T070000Z.txt.gz' }], 'saved as a file');
     console.log('page: all pass');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,12 +1,12 @@
 {
   "id": "mgu-uplink",
   "kind": "tool",
-  "version": "0.7.23",
+  "version": "0.7.31",
   "title": "Internet uplink",
   "description": "Internet for selected apps through a USB network adapter, an LTE stick, a USB-tethered phone or Wi-Fi",
   "optional": true,
   "requires": {
-    "mgu-updater": "0.7.2"
+    "mgu-updater": "0.8.89"
   },
   "build": [
     "make",
@@ -38,12 +38,28 @@
     {
       "name": "mgu-uplink.service",
       "from": "mgu-uplink.service"
+    },
+    {
+      "name": "mgu-uplink.target",
+      "from": "mgu-uplink.target"
+    },
+    {
+      "name": "mgu-uplink-sleep.service",
+      "from": "mgu-uplink-sleep.service"
     }
   ],
   "enable": [
     {
       "unit": "mgu-uplink.service",
       "target": "multi-user.target"
+    },
+    {
+      "unit": "mgu-uplink.target",
+      "target": "sysinit.target"
+    },
+    {
+      "unit": "mgu-uplink-sleep.service",
+      "target": "sleep.target"
     }
   ],
   "recmgr": [

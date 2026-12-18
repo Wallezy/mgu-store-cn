@@ -493,6 +493,22 @@ installed from the artifact with its data carried over. Each artifact is its own
 changes are undone, and the ones installed before it stay. One changing
 command runs at a time; another waits for it, up to an hour.
 
+Install and update checks leave 512 MiB and 2,048 free inodes on
+`/var/opt` for other services. They use space available to ordinary
+users and account for unpacking, temporary copies and backups. The
+root filesystem has a separate 5 MiB and 64 inode margin. These checks
+are estimates. Other processes can still consume storage during a run.
+
+The safe mode service sets aside 64 MiB after five minutes of uptime
+when at least 1,088 MiB and more than 4,096 inodes are available.
+At a start with less than 128 MiB or fewer than 256 free inodes it
+releases this file before recording the start. This can give the unit
+room to start if the service still runs. It cannot restore overwritten
+data or clear an exhausted app quota.
+
+`status --json` reports `storage.available` in bytes and `storage.inodes`
+for `/var/opt`, or `null` for `storage` if it cannot be measured.
+
 `status --json` also gives `inputs`: each file the run read, with its stamp
 as it read it (`size:mtime:ctime:inode` as `lstat` gives them, times in
 ms; for a link `>` and its target's, `>-` when it leads nowhere; `-` when
@@ -501,7 +517,7 @@ run left it; `/proc/mounts` as the first 16 hex digits of the sha256 of
 its text, nothing else of `/proc`, `/sys` or `/dev`. While every stamp
 holds, and the head unit and its app manager process are the same, the
 answer holds too, up to `inputs_until` (epoch ms) when it gives one; the
-units' states and journals, `running` and `app_uids` are live and not
+units' states and journals, `running`, `storage` and `app_uids` are live and not
 covered. A run gives no `inputs` when its answer rests on more: a repair
 it made, left pending or that failed, another run holding the lock, an HMI
 it could not read, the head unit told by its running HMI, or a file it read
@@ -511,7 +527,11 @@ answer by them.
 `--repair` (the updater's) installs again an app `status` lists under
 `lost_apps`, from its kept package, once: after that, or when it fails,
 the app is listed under `lost_held` with the reason until it is installed
-from the Store. While safe mode is on, every lost app but the Store
+from the Store. The Store, which only it could install, is held until the
+next start of the head unit instead, so the repair tries it once at each
+start. A capacity check that stops a repair before the app
+manager takes it leaves it eligible for another start. While safe mode
+is on, every lost app but the Store
 (which has **Leave safe mode**) is held; the Store too under an updater before
 CN 0.8.48.
 
@@ -521,12 +541,23 @@ go, with their copies in the driver profiles' folders, their data archived
 first; not those changed in the last 10 minutes or that a process runs
 from. `status` shows the free app uids and those held by no app.
 
+In `status --json`, `app_uids` includes the UTC sample time (`sampled_at`)
+and all app IDs claiming each uid (`registered`). An empty registry, an
+unreadable entry, a missing or invalid uid or two claims on one uid make
+`registry_valid` false. The counts then describe only the readable claims.
+A held uid with `temporary: true` has only an unfinished install's package
+in `source_tmp`. A package name alone cannot establish that a home is
+safe to remove. `status --read-only` skips all upkeep.
+
 The app manager's update of an app deletes its registry entry and folders
 and writes them again. When the head unit goes off in between, the app
 manager finds no entry at its next start and installs the app again under
 a new uid, leaving the app's data in the old home and its uid held. On
 iDrive 7 an app update keeps a copy of those folders while it runs and
-marks the old home as one whose data follows the app. At the next start,
+marks the old home as one whose data follows the app. Tool maintenance
+keeps the copy and the snapshot while that app update is pending. Recovery
+restores only that app's listing, preserving changes to other listings.
+At the next start,
 before the app manager, the provisioning fallback's unit runs
 `recover-update`: an update cut short whose app has no readable registry
 entry is put back as it was before (the folders, the app's packages, the
@@ -553,8 +584,9 @@ the profile copies) is archived first, as root, in
 (32 MB in all, the newest kept); a home whose data is larger or cannot be
 archived stays. Not a home whose data waits to move or was kept, one
 changed in the last 10 minutes or one a process runs from, and none while
-a registry entry cannot be read, the registry or a driver profiles'
-storage is not there, or the app manager is installing; a `status` stops
+a uid claim is unreadable, the registry or driver profile storage is
+unavailable, or the app manager is installing. Duplicate claims block
+cleanup and data moves for the apps sharing that uid. A `status` stops
 after 20 seconds of this and the next one goes on. A uid can stay held
 after its home went, for a folder the driver profiles' encrypted storage
 keeps until its cache entry goes; it is free from the next start, and at
@@ -782,7 +814,9 @@ failed until the next boot or the next install of its tool.
 
 `mgu-deploy` is a tool component like the others (`deploy/component.json`;
 `VERSION` in `mgu-deploy.js` equals its version). Its artifact is
-`deploy/unit/`, `tools/oap_link.js` and `tools/oap_pack.js`; `deploy/hu`,
+`deploy/unit/`, the crash wipe guard's library (built by `make
+check-target` in `deploy/wipe-guard`, the artifact's build step),
+`tools/oap_link.js` and `tools/oap_pack.js`; `deploy/hu`,
 `mgu-install.js`, the tests and this README are not part of it. A change to
 a file of the artifact adds its line under `## Unreleased` in
 `deploy/CHANGELOG.md`; the release sets the version (release/README.md,
@@ -801,11 +835,73 @@ update MainApp-21 rejects at that start is put back to the version before
 at the next one.
 
 After the car's first **Update apps and services** with BMW's backend, the
-backend's provisioning lists none of our apps; the deploy tool keeps their
-tiles listed through the provisioning fallback. MainApp-21 then installs
-no app at its start, so a queued update leaves the installed version as it
-is, and the updater has MainApp-21 update the app in place once it can,
-after the next start.
+backend's provisioning lists none of our apps. The provisioning fallback
+then gives each app of ours what its lines in the das files give it: its
+tile, and an `installable_apps` entry that has MainApp-21 install it from
+its package in `preinstalled_apps`, never from the backend. So, as under
+the das files, MainApp-21 installs an app of ours again at its start when
+it is not registered (after its app manager's supervisor wiped every app,
+or its registry entry was lost), and a queued update goes in at the next
+start.
+
+MainApp-21's crash handling wipes every app on the third crash in a row
+(the crash wipe guard, below, keeps ours through the first such wipe),
+so the fallback's in-place changes stop for the rest of the boot when
+MainApp-21 dies during one of them or within a minute after one. Until
+the next start, app changes are queued, and `status` reports why as
+`mainapp_guard`. MainApp-21 restarting for any other reason, the head
+unit's sleep included, leaves in-place changes on, and the tiles and
+listing stay in any case.
+
+### Crash wipe guard
+
+On iDrive 8, oapcontroller, which supervises MainApp-21, uninstalls every
+app and deletes its data when MainApp-21 crashes three times in a row, then
+starts MainApp-21 again, which installs only what provisioning lists. The
+deploy tool keeps our apps through that wipe: their registry entries, uids,
+homes and data, their data in every driver profile, their ACLs and tiles
+stay as they were, and nothing is installed again. BMW's apps are wiped and
+installed again (stock).
+
+- Only the first wipe of a crash row keeps our apps. oapcontroller wipes
+  again at the sixth crash of the same row; that wipe and any later one
+  removes everything, so an app of ours that keeps MainApp-21 crashing
+  cannot keep it down.
+- When a wipe is cut short (a power cut, a shutdown), oapcontroller deletes
+  everything at its next start. That keeps our apps only when the wipe cut
+  short was one that kept them.
+- A factory reset, an uninstall in the Store or in BMW's menus, `uninstall`
+  and `remove-all` remove our apps (stock).
+- From MainApp-21's own folder the wipe keeps its `data/version.json`
+  (without it MainApp-21 would take its next start for one after a
+  firmware update and disable every app), our apps' registry entries (an
+  entry that does not parse is not kept: that app is installed again), the
+  fallback's files and our apps' lines of `security/uids.txt`.
+
+The guard is a library preloaded into oapcontroller only. It interposes the
+functions that decide what each delete step removes, so each step skips our
+apps and removes the rest; an app whose profile folder entry it drops is
+never handed to persod's deletion either. Before it reads or changes a
+step's data, it checks that the data looks as expected; when it does not,
+that wipe runs stock from there on. A unit of the deploy tool,
+`mgu-deploy-wipe-guard.service`, runs before oapcontroller at each start
+(its drop-in `zz-mgu-deploy-wipe-guard.conf` pulls it in) and loads the
+library only when the head unit has everything it relies on: the functions
+it interposes, reached through the dynamic linker, and what it needs from
+uidrun's policy. Otherwise, and in safe mode, oapcontroller starts without
+it. The library looks up everything it uses by name when it loads and does
+nothing when something is missing. A crash of oapcontroller can restart
+the head unit, and repeated failed starts turn safe mode on, which keeps
+the guard off.
+
+Installs, rollbacks and `status` (as root) of the deploy tool set the guard
+up on iDrive 8; it is active from the next start of the head unit.
+`remove-all` takes it out. `status --json` reports it as `wipe_guard`, a
+`{"state", "reason"}` object: `{"state": "active", "reason": null}`,
+`{"state": "off", "reason": "<why>"}` (`not set up`, `safe mode is on`, or
+what the check at this start found) or `{"state": "pending", "reason":
+"active from the next start of the head unit"}`; `null` on iDrive 7. The library logs to
+oapcontroller's journal and to `/var/opt/mgu-deploy/wipe-guard/log`.
 
 ### IterioDev's App Manager
 
@@ -827,7 +923,11 @@ minutes, our tools' units stay off from the next start: **safe mode**. The
 guard runs first at each start and our tools' units start after it, so the
 start that follows the third failed one already runs without them. A
 shutdown in order (switching the car off, the Store's or the HMI's
-restart) never counts. BMW's units are never touched. Units marked
+restart) does not count. On a head unit with `hddmgr`, which remounts
+`/var/opt` read-only at each shutdown alongside `var-opt-ro.service`, the
+guard can find `/var/opt` read-only before it notes the shutdown; such a
+start counts like one without an orderly shutdown, except a restart one of
+our tools asked for, which never counts. BMW's units are never touched. Units marked
 `"runsInSafeMode": true` in their tool's `component.json` still run; give
 it to units that recover the head unit or leave safe mode:
 
@@ -873,6 +973,7 @@ node deploy/test/cn_installer.js     # CN transport/bootstrap fixtures on macOS/
 sh deploy/test/run.sh                # in Docker, as root: the unit's code on Node 8.16.2 (MGU_TEST_UNIT_NODE); MGU_TEST_ONLY=testKit,... runs those test functions only; MGU_TEST_INSTALL_EXE=<file> runs an mgu-install executable in place of the script
 node tools/test/run.js               # the linker and packer; sh tools/test/run.sh: on Node 8.16.2
 MGU_TEST_NODE_VERSION=8.9.4 sh deploy/test/run.sh   # both run.sh: on Node 8.9.4
+make -C deploy/wipe-guard test check-target   # the crash wipe guard's boot check and helper; its library's build and checks
 ```
 
 Offline, against a fake root (`MGU_DEPLOY_FAKE_ROOT=1` and the
