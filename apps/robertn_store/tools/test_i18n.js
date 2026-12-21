@@ -23,6 +23,7 @@ const path = require('path');
 
 const HERE = path.join(__dirname, '..');
 const SRC = path.join(HERE, 'src');
+const FONT_TOOL = path.resolve(HERE, '../../native/mgu-store-fonts');
 const TREE = path.join(HERE, require('../mgu-app.json').tree);
 const i18n = require(path.join(SRC, 'i18n.js'));
 const { texts, sid } = require('./gen_rhmi.js');
@@ -99,7 +100,7 @@ for (const [language, name] of [['CHINESISCH_SIMPLE', 'chinese'], ['CHINESISCH_T
     i18n.setHmiLanguage(language);
     const labels = require(path.join(SRC, 'store_ui.js')).mapLabels;
     const words = JSON.stringify(labels('legacy')) + labels('').action;
-    const face = require(path.join(TREE, 'fonts', name + '.json')).sizes[0];
+    const face = require(path.join(FONT_TOOL, 'fonts', name + '.json')).sizes[0];
     eq(Array.from(words).filter((ch) => /[\u4e00-\u9fff]/.test(ch) && !face.glyphs[ch.codePointAt(0)]), [],
         language + ': map selector uses the UI atlas');
 }
@@ -241,6 +242,10 @@ i18n.useDrawn(false);
 /* ---- the fonts ---- */
 i18n.setHmiLanguage('CHINESISCH_SIMPLE');
 const fonts = require(path.join(SRC, 'kit_fonts.js'));
+const files = require(path.join(FONT_TOOL, 'component.json')).files;
+eq(files.map((f) => f.path).sort(), ['LICENSES.txt'].concat(fs.readdirSync(path.join(FONT_TOOL, 'fonts')).map((n) => 'fonts/' + n)).sort(),
+    'every font goes in the font tool');
+eq(fs.readdirSync(path.join(TREE, 'fonts')).sort(), ['inter.bin', 'inter.json'], 'only the base font ships in the app');
 const { atlasId } = require(path.join(SRC, 'kit_record.js'));
 const inter = fonts.get('label', 28, 'Store');
 all.filter((l) => l.drawn !== false).forEach((l) => {
@@ -291,8 +296,8 @@ const shelves = (heights) => heights.reduce((col, h) => {
 const interRows = interByFace.regular.map((a) => a.atlasH).concat(interByFace.semibold.map((a) => a.atlasH));
 const zlib = require('zlib');
 const ownRows = (name) => {
-    const m = JSON.parse(fs.readFileSync(path.join(TREE, 'fonts', `${name}.json`), 'utf8'));
-    const bin = fs.readFileSync(path.join(TREE, 'fonts', `${name}.bin`));
+    const m = JSON.parse(fs.readFileSync(path.join(name === 'inter' ? TREE : FONT_TOOL, 'fonts', `${name}.json`), 'utf8'));
+    const bin = fs.readFileSync(path.join(name === 'inter' ? TREE : FONT_TOOL, 'fonts', `${name}.bin`));
     const atlases = m.sizes || [].concat(...Object.keys(m.faces).map((k) => m.faces[k].sizes));
     let end = 0;
     atlases.forEach((a) => {
@@ -309,12 +314,12 @@ langFonts.forEach(ownRows);
 ownRows('inter');
 const CJK = ['chinese', 'chinese-tc', 'japanese', 'korean'];
 const resourceAtlases = atlasSets(interMeta);
-langFonts.forEach((name) => resourceAtlases.push(...atlasSets(JSON.parse(fs.readFileSync(path.join(TREE, 'fonts', `${name}.json`), 'utf8')))));
+langFonts.forEach((name) => resourceAtlases.push(...atlasSets(JSON.parse(fs.readFileSync(path.join(FONT_TOOL, 'fonts', `${name}.json`), 'utf8')))));
 ok(resourceAtlases.every((a) => a.atlasW <= 1024 && a.atlasH <= 4096), 'every font texture fits the renderer size limits');
 ok(resourceAtlases.reduce((n, a) => n + a.atlasW * a.atlasH, 0) < 64 * 1024 * 1024, 'all Store language fonts fit the shared glyph memory bound');
 // every character of a Chinese, Japanese or Korean language's words in its sharp 40 px set (tools/bake_cjk.py)
 all.filter((l) => CJK.indexOf(l.font) >= 0).forEach((l) => {
-    const sharp = JSON.parse(fs.readFileSync(path.join(TREE, 'fonts', `${l.font}.json`), 'utf8')).sizes.find((a) => / ui@40@/.test(a.key));
+    const sharp = JSON.parse(fs.readFileSync(path.join(FONT_TOOL, 'fonts', `${l.font}.json`), 'utf8')).sizes.find((a) => / ui@40@/.test(a.key));
     ok(sharp, `${l.font}: a ui@40 atlas`);
     Object.keys(l.words).forEach((k) => eq(Array.from(l.words[k]).filter((ch) => !sharp.glyphs[ch.codePointAt(0)]), [],
         `${l.code}.json: "${l.words[k]}" in ${sharp.key}`));

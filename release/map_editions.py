@@ -163,6 +163,27 @@ def source_archive(cache, key, commit):
     return P.digest(archive)
 
 
+def cards_catalog(manifest, version, assets):
+    """A standalone Cards Pro release declares its ID7 tool in mgu-repo.json."""
+    identity = IDS["cards"][0]
+    matches = [c for c in manifest.get("components", []) if c.get("id") == identity]
+    if manifest.get("schema") != 1 or len(matches) != 1:
+        raise ValueError("Missing or ambiguous Cards Pro repository entry")
+    item = matches[0].copy()
+    if (item.get("version") != version or item.get("kind") != "tool"
+            or "ID7" not in item.get("mguHmi", []) or item.get("path") != "tools/" + identity):
+        raise ValueError("Cards Pro tag and repository metadata differ")
+    name = f"{identity}@{version}.tgz"
+    asset = assets.get(name, {})
+    if asset.get("state") != "uploaded" or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""):
+        raise ValueError("Missing verified Cards Pro release package")
+    item["artifact"] = {"name": name, "size": asset["size"], "sha256": asset["digest"][7:],
+                        "url": asset["browser_download_url"]}
+    # The standalone installer still relies on the official map stack.
+    item.setdefault("requires", {"mgu-deploy": "0.7.0", "cluster-render": "0.1.0", "waze-on-cluster": "0.1.0"})
+    return {"components": [item]}
+
+
 def read_feed(cache, key, previous):
     repo = REPOS[key]
     api = "https://api.github.com/repos/" + repo
@@ -172,15 +193,25 @@ def read_feed(cache, key, previous):
         raise ValueError("Expected a stable map release")
     assets = {a["name"]: a for a in release["assets"]}
     base = f"https://github.com/{repo}/releases/download/{tag}/"
+    commit = None
+    if key != "official":
+        commit = fetch_json(api + "/commits/" + tag, cache)["sha"]
+        if not P.COMMIT.fullmatch(commit):
+            raise ValueError("Invalid release commit")
+    standalone = key == "cards" and "catalog.json" not in assets and tag.startswith("v")
     with tempfile.NamedTemporaryFile(dir=cache) as f:
         file = Path(f.name)
-        download(base + "catalog.json", file, 4 << 20)
+        if standalone:
+            download(f"https://raw.githubusercontent.com/{repo}/{commit}/mgu-repo.json", file, 4 << 20)
+            doc = cards_catalog(P.read_json(file), tag[1:], assets)
+        else:
+            download(base + "catalog.json", file, 4 << 20)
+            if assets["catalog.json"]["digest"] != "sha256:" + P.digest(file):
+                raise ValueError("GitHub catalog asset digest differs")
+            doc = P.read_json(file)
         sha = P.digest(file)
-        if assets["catalog.json"]["digest"] != "sha256:" + sha:
-            raise ValueError("GitHub catalog asset digest differs")
-        doc = P.read_json(file)
-    commit = (doc["commit"] if key == "official" else
-              fetch_json(api + "/commits/" + tag, cache)["sha"])
+    if key == "official":
+        commit = doc["commit"]
     feed = {"repository": repo, "commit": commit, "tag": tag, "catalog_sha256": sha, "components": []}
     urls = {}
     for identity in IDS[key]:

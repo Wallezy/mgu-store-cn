@@ -233,6 +233,8 @@
     "Cannot connect to GitHub": "GitHubに接続できません",
     "Save logs": "ログを保存",
     "Saving": "保存中",
-    "Logs saved": "ログを保存しました"
+    "Logs saved": "ログを保存しました",
+    "System": "システム",
+    "Data": "データ"
   }
 }

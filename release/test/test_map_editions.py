@@ -14,6 +14,21 @@ import test_prepare_cn as fixtures
 
 
 class MapEditionsTest(unittest.TestCase):
+    def test_standalone_cards_release(self):
+        item = dict(id="carplay-cards-pro", kind="tool", version="1.4.4", mguHmi=["ID7"],
+                    path="tools/carplay-cards-pro")
+        manifest = dict(schema=1, components=[item])
+        name = "carplay-cards-pro@1.4.4.tgz"
+        asset = dict(state="uploaded", size=42, digest="sha256:" + "a" * 64, browser_download_url=name)
+        entry = maps.cards_catalog(manifest, "1.4.4", {name: asset})["components"][0]
+        self.assertEqual(entry["artifact"]["sha256"], "a" * 64)
+        self.assertIn("cluster-render", entry["requires"])
+        self.assertIn("waze-on-cluster", entry["requires"])
+        with self.assertRaises(ValueError):
+            maps.cards_catalog(manifest, "1.4.5", {name: asset})
+        with self.assertRaises(ValueError):
+            maps.cards_catalog(manifest, "1.4.4", {name: dict(asset, digest=None)})
+
     def setUp(self):
         f = self.fixture = fixtures.PreparationTests()
         f.setUp()

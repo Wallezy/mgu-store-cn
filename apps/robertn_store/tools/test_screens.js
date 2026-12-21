@@ -245,8 +245,10 @@ eq([text(f, 'problem'), text(f, 'note1')], ['In-page drawing unavailable: no ide
 f = screen('app-remove-refused');
 eq([text(f, 'note1'), own(f)], ['Needed by Vehicle control', ['Undo update', 'Remove', 'Back']], 'a Remove refused for a dependent');
 eq(text(screen('app-remove-refused', { stack: [{ name: 'main' }, { name: 'app', id: 'gauges' }] }), 'note1'), '', 'another component\'s page');
-eq(text(screen('app-remove-refused', { removeNote: { id: 'mgu-uplink', error: 'the head unit is restarting', by: null } }), 'note1'),
-    'the head unit is restarting', 'another refusal as the updater says it');
+eq(text(screen('app-remove-refused', { actionNote: { id: 'mgu-uplink', op: 'uninstall', error: 'the head unit is restarting', by: null } }), 'note1'),
+    'Remove failed: the head unit is restarting', 'another refusal, with the updater\'s reason');
+eq(text(screen('app-remove-refused', { actionNote: { id: 'mgu-uplink', op: 'rollback', error: 'no updater secret', by: null } }), 'note1'),
+    'Undo update failed: no updater secret', 'an Undo update not sent, and why');
 f = screen('app-downloading');
 eq(own(f), ['Back'], 'nothing to press while it downloads');
 eq([f.values.progress.label, f.values.progress.right, f.values.icon.progress], ['Downloading', '42 %', 0.42]);
@@ -333,6 +335,8 @@ Object.keys(UNITS).forEach((unit) => {
     let e = shown('app-failed');
     ok(e.texts.indexOf(`Failed: ${LONG}`) >= 0, `${unit}: the page's failure in full (${e.texts})`);
     eq([text(e, 'note1'), e.items[0].label], ['', 'Try again'], `${unit}: not cut into the panel's notes`);
+    e = shown('app-system-low');
+    ok(e.texts.includes('System partition (/)') && e.texts.includes('the previous version was kept'), unit + ': system space error');
     e = shown('source-failed');
     ok(e.texts.indexOf(LONG) >= 0, `${unit}: the source's error in full (${e.texts})`);
 });
@@ -440,7 +444,13 @@ ok(text(screen('store-restart', {}, { capacity: { lowSpace: true } }), 'subtitle
 eq(screen('settings-low').values.storage.act, { do: 'open', page: { name: 'storage' } });
 const diagnostics = screen('storage');
 eq(['available', 'used', 'reserved', 'files', 'ids', 'held'].map((k) => text(diagnostics, k)),
-    ['700 MiB', '9.0 GiB', '256 MiB', '91302', '0 / 248', '220']);
+    ['5.0 GiB', '9.0 GiB', '256 MiB', '91302', '220 / 248', '0']);
+eq(['system_available', 'system_used', 'system_reserved', 'system_files'].map((k) => text(diagnostics, k)),
+    ['9 MiB', '1.8 GiB', '64 MiB', '124555']);
+eq(text(screen('store-system-low'), 'subtitle'), 'System · Low storage');
+eq(screen('settings-low', {}, { capacity: { system: { lowFiles: true } } }).values.storage.sub, 'System · Few file slots');
+eq(text(screen('storage', {}, { capacity: { available: 12345 } }), 'system_available'), '–', 'older updater');
+eq(text(screen('storage', { connected: false }), 'system_available'), '–');
 eq(text(screen('storage', { connected: false }), 'available'), '–', 'no stale counts on disconnect');
 eq(screen('storage', {}, { capacity: {} }).values.available.color, 'dim', 'a failed reading carries no health signal');
 eq(text(screen('storage', {}, { capacity: { available: 0 } }), 'available'), '0 MiB');
@@ -508,6 +518,7 @@ eq(screen('settings', {}, { components: idle.components }).labels.indexOf('Resta
 });
 const refused = Object.assign({}, idle, { rebootError: 'too soon after start-up, possible in 3 min' });
 eq(text(screen('settings', {}, refused), 'note'), 'Restart failed: too soon after start-up, possible in 3 min', 'a refused restart beside Restart head unit');
+eq(text(screen('settings', { restartNote: 'forbidden' }, idle), 'note'), 'Restart failed: forbidden', 'a restart not sent or refused, beside it too');
 
 // Restart now on Store and Installed: while a restart is pending and Restart head unit is offered, it opens that one's
 // confirm step; on Installed it sits right of Update all, as wide and as high

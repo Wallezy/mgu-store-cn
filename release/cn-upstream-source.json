@@ -1,47 +1,53 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "9dec538f529984af26528ca26baef6ccb17a4952",
+  "commit": "d99520096a8e2ab02632476fe232bac28c520d50",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
-      "version": "0.9.62",
-      "upstreamVersion": "0.9.61",
+      "version": "0.9.64",
+      "upstreamVersion": "0.9.63",
       "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.89",
-      "upstreamVersion": "0.8.88",
+      "version": "0.8.92",
+      "upstreamVersion": "0.8.91",
       "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.48",
-      "upstreamVersion": "0.8.47",
+      "version": "0.8.49",
+      "upstreamVersion": "0.8.48",
       "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.7.1",
-      "upstreamVersion": "0.7.0",
+      "version": "0.8.3",
+      "upstreamVersion": "0.8.2",
       "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.31",
-      "upstreamVersion": "0.7.30",
+      "version": "0.7.33",
+      "upstreamVersion": "0.7.32",
       "cnRevision": 1
     },
     "app-privacy": {
       "version": "1.8.2",
       "upstreamVersion": "1.8.1",
       "cnRevision": 1
+    },
+    "mgu-store-fonts": {
+      "version": "1.0.1",
+      "upstreamVersion": "1.0.0",
+      "cnRevision": 1
     }
   },
   "pathSources": {
-    "apps/robertn_store": "9dec538f529984af26528ca26baef6ccb17a4952",
-    "native/mgu-updater": "9dec538f529984af26528ca26baef6ccb17a4952",
-    "deploy": "9dec538f529984af26528ca26baef6ccb17a4952",
+    "apps/robertn_store": "d99520096a8e2ab02632476fe232bac28c520d50",
+    "native/mgu-updater": "d99520096a8e2ab02632476fe232bac28c520d50",
+    "deploy": "d99520096a8e2ab02632476fe232bac28c520d50",
     "native/app-privacy": "9dec538f529984af26528ca26baef6ccb17a4952",
-    "native/mgu-render": "9dec538f529984af26528ca26baef6ccb17a4952",
-    "native/mgu-uplink": "9dec538f529984af26528ca26baef6ccb17a4952"
+    "native/mgu-render": "d99520096a8e2ab02632476fe232bac28c520d50",
+    "native/mgu-uplink": "d99520096a8e2ab02632476fe232bac28c520d50",
+    "native/mgu-store-fonts": "d99520096a8e2ab02632476fe232bac28c520d50"
   },
   "excluded": [
     "external-statistics",

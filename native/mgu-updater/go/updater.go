@@ -214,7 +214,7 @@ type updater struct {
 	savedLogList      []savedLog
 	uplinkText        *string
 	uplink            any
-	storeSecretU      int
+	storeSecretUs     []int // the Store uids this start's secret went to (storeUIDs)
 	webURL            string
 	webEnabled        bool
 	stale             map[string]O
@@ -487,6 +487,7 @@ func newUpdater(conf map[string]string) *updater {
 	u.web = newWebCtl(u)
 	if conf["sources"] != "" {
 		u.loadSources()
+		u.dropBlockedSources()
 		u.addDefaultSources()
 		was := map[string]string{}
 		if !cnEnabled(conf) {

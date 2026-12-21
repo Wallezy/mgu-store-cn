@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+## 0.9.64
+
+- 商店字体独立安装，减少系统分区占用。
+- 分别展示系统和数据空间，补充重启和撤销失败原因。
+
+## 0.9.63
+
+- Language fonts install separately on the data partition to save system space. All languages remain available offline.
+- Settings → Storage shows System and Data side by side. Low system space or file slots trigger a warning on the Store home page and in Settings.
+
 ## 0.9.62
+
+- Restart head unit, Remove and Undo update say why when they fail, instead of closing with nothing done.
+
+## 0.9.61
 
 - 按来源筛选应用，查看存储空间和可用应用名额。
 - 支持保存日志及设置网络 DNS。

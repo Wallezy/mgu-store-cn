@@ -233,6 +233,8 @@
     "Cannot connect to GitHub": "Не удалось подключиться к GitHub",
     "Save logs": "Сохранить журналы",
     "Saving": "Сохранение",
-    "Logs saved": "Журналы сохранены"
+    "Logs saved": "Журналы сохранены",
+    "System": "Система",
+    "Data": "Данные"
   }
 }

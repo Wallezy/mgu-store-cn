@@ -233,6 +233,8 @@
     "Cannot connect to GitHub": "GitHub에 연결할 수 없습니다",
     "Save logs": "로그 저장",
     "Saving": "저장 중",
-    "Logs saved": "로그 저장됨"
+    "Logs saved": "로그 저장됨",
+    "System": "헤드 유닛",
+    "Data": "데이터"
   }
 }

@@ -2,7 +2,25 @@
 
 ## Unreleased
 
+## 0.8.92
+
+- 增加分区空间与文件名额诊断，更新来源检查规则。
+
+## 0.8.91
+
+- Catalogs on `mgu-store.com` (and its subdomains) are blocked: adding one is refused, and one already added is removed when the updater starts. Apps installed from it stay installed.
+
+## 0.8.90
+
+- The system log breaks down storage by app, tool, deployment snapshot, rollback copy and temporary package on the system and data partitions.
+- The Store can read system partition space and free file slots. The system log lists app package sizes, large files and directories, and recently changed files on that partition.
+
 ## 0.8.89
+
+- A copy of the Store that a source builds beside it, such as a contributor's fork, can restart the head unit, remove apps and undo updates as the Store can.
+- The Store gets the updater's secret even when an older setting on the head unit names another Store, so its restart, remove and undo work.
+
+## 0.8.88
 
 - 安装前检查存储空间，回收中断安装的暂存文件。
 - 支持保存诊断日志和恢复应用名额。
@@ -50,7 +68,6 @@
 - 改进来源识别、检查进度和界面语言处理。
 - 更新服务自更新后继续处理待更新队列。
 
-## 0.8.54
 ## 0.8.62
 
 - The updater asks the deploy tool and app-privacy again only when what their last answers rest on has changed, and at each periodic check, and reads the free space once for downloads close together.

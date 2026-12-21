@@ -54,6 +54,19 @@ func TestRadioHelpers(t *testing.T) {
 	if m := radioMates(sys, "wlan1"); len(m) != 0 {
 		t.Fatalf("radioMates(wlan1) = %v", m)
 	}
+	// the NXP driver's access point and P2P interfaces on wlan1's radio,
+	// switched down, and one of them up
+	onPhy(t, sys, "muap0", "phy1")
+	onPhy(t, sys, "mwfd0", "phy1")
+	writeFile(t, filepath.Join(sys, "muap0", "flags"), "0x1002\n")
+	writeFile(t, filepath.Join(sys, "mwfd0", "flags"), "0x1002\n")
+	if m := radioMates(sys, "wlan1"); len(m) != 0 {
+		t.Fatalf("radioMates(wlan1) with its mates down = %v", m)
+	}
+	writeFile(t, filepath.Join(sys, "mwfd0", "flags"), "0x1003\n")
+	if m := radioMates(sys, "wlan1"); strings.Join(m, ",") != "mwfd0" {
+		t.Fatalf("radioMates(wlan1) with mwfd0 up = %v", m)
+	}
 	if g := carGroup(sys, "wlan0"); g != "p2p-wlan0-0" {
 		t.Fatalf("carGroup(wlan0) = %q", g)
 	}
@@ -171,7 +184,6 @@ func TestWiFiStartOwnRadio(t *testing.T) {
 	}
 	p2.setEnabled(true)
 	p2.start()
-	defer p2.stop()
 	waitWiFi(t, p2, "waiting on a shared radio", func(st wifiStatus) bool {
 		return st.Link == "unavailable" && st.Error != nil && *st.Error == carWiFiStarting
 	})
@@ -182,6 +194,24 @@ func TestWiFiStartOwnRadio(t *testing.T) {
 	p2.booted = func() (bool, error) { return true, nil }
 	p2.reqMu.Unlock()
 	waitWiFi(t, p2, "taken once started", func(st wifiStatus) bool { return st.Link == "idle" || st.Link == "scanning" })
+	p2.stop()
+
+	// the car's interfaces on wlant0's radio switched down: a radio of its
+	// own, and connman is not asked about P2P
+	p3, _, _ := testProvider(t, scan)
+	p3.booted = func() (bool, error) { return false, nil }
+	p3.p2pPowered = func() (bool, error) { t.Error("asked connman about P2P"); return false, nil }
+	for _, n := range []string{"muap0", "mwfd0"} {
+		os.MkdirAll(filepath.Join(p3.sys, n), 0755)
+		if err := os.Symlink(filepath.Join(p3.sys, "wlant0", "phy80211"), filepath.Join(p3.sys, n, "phy80211")); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(p3.sys, n, "flags"), "0x1002\n")
+	}
+	p3.setEnabled(true)
+	p3.start()
+	defer p3.stop()
+	waitWiFi(t, p3, "taken at once: the car's interfaces are down", func(st wifiStatus) bool { return st.Link == "idle" || st.Link == "scanning" })
 }
 
 // The car's supplicant starts again (another unique bus name, the same
@@ -577,7 +607,7 @@ func TestCarWiFiBackWaitsForP2P(t *testing.T) {
 }
 
 // A wake that finds the car's interface gone holds the radio until
-// connman reports P2P powered; one that finds it kept holds nothing.
+// connman reports P2P powered. A live connection survives the wait.
 func TestCarWiFiWakeWaitsForP2P(t *testing.T) {
 	p, _, f := carProvider(t)
 	f.do(func() { f.p2p = "on" })
@@ -595,12 +625,6 @@ func TestCarWiFiWakeWaitsForP2P(t *testing.T) {
 	if st := p.status(); st.Link != "connected" || !p.guarding() {
 		t.Fatalf("a wake with the car's Wi-Fi kept: %s", st.Link)
 	}
-	p.reqMu.Lock()
-	back := p.backAt
-	p.reqMu.Unlock()
-	if !back.IsZero() {
-		t.Fatal("the hold outlived a wake that kept the car's Wi-Fi")
-	}
 
 	// the car's supplicant let wlan0 go and took it again between two
 	// looks, with no wake seen
@@ -617,6 +641,128 @@ func TestCarWiFiWakeWaitsForP2P(t *testing.T) {
 	waitP2P(t, p, f, "woke, P2P off")
 	f.do(func() { f.p2p = "on" })
 	waitWiFi(t, p, "joined once P2P is powered", func(st wifiStatus) bool { return st.Link == "connected" })
+}
+
+// A hotspot can vanish before the first wake tick or just after it, while
+// wlan0 and the car's supplicant both survive. A missing 2.4 GHz network
+// also prompts a band scan independently of the saved-network search.
+func TestCarWiFiWakeSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		band24, late bool
+	}{
+		{"search", false, false},
+		{"band scan", true, false},
+		{"late disconnect", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, f := carProvider(t)
+			defer p.release(errors.New("stopped"), false)
+			f.do(func() { f.p2p = "on" })
+			if err := p.car.writeSaved([]savedNet{{ssid: "Robert’s iPhone", psk: "rightpass1", band24: tc.band24}}); err != nil {
+				t.Fatal(err)
+			}
+			p.enabled = true
+			p.tick()
+			if p.status().Link != "connected" {
+				t.Fatal("hotspot not joined")
+			}
+			scans := f.called("Scan")
+			f.do(func() { f.p2p = "absent" })
+			p.auto.boot -= time.Hour
+			if tc.late {
+				p.tick()
+				if p.status().Link != "connected" || f.called("Disconnect") != 0 {
+					t.Fatal("dropped a live connection")
+				}
+			}
+			f.do(func() { f.bss = nil })
+			if tc.band24 {
+				p.proj.last = time.Time{} // the search waits for a second look
+			}
+			p.tick()
+			f.do(func() { f.p2p = "off" })
+			p.tick()
+			if n := f.called("Scan") - scans; n != 0 {
+				t.Fatalf("%d scans before P2P powered", n)
+			}
+			if on, _ := f.enabledOurs(); on != 0 {
+				t.Fatal("the supplicant can scan for the hotspot")
+			}
+			if err := p.scan(); err == nil {
+				t.Fatal("accepted a scan request before P2P powered")
+			}
+			f.do(func() { f.p2p = "on" })
+			p.tick()
+			if f.called("Scan") == scans {
+				t.Fatal("no scan once P2P powered")
+			}
+			f.do(func() { f.bss = []fakeBSS{{"Robert’s iPhone", -44, "rightpass1", 2437}} })
+			p.tick()
+			if p.status().Link != "connected" {
+				t.Fatal("hotspot not rejoined")
+			}
+		})
+	}
+}
+
+func TestCarWiFiWakePendingJoin(t *testing.T) {
+	p, _, f := carProvider(t)
+	defer p.release(errors.New("stopped"), false)
+	f.do(func() { f.p2p = "on" })
+	if err := p.car.writeSaved([]savedNet{{ssid: "Cafe", open: true}}); err != nil {
+		t.Fatal(err)
+	}
+	p.enabled = true
+	p.tick()
+	if err := p.connect("Robert’s iPhone", "rightpass1"); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := f.enabledOurs(); on != 1 || f.called("SelectNetwork") != 1 {
+		t.Fatal("expected a pending join")
+	}
+	f.do(func() { f.p2p, f.bss = "off", nil })
+	p.auto.boot -= time.Hour
+	p.tick()
+	p.tick()
+	if on, _ := f.enabledOurs(); on != 0 || f.called("Scan") != 0 || f.called("SelectNetwork") != 1 {
+		t.Fatal("kept trying to join during P2P power-up")
+	}
+	f.do(func() { f.p2p, f.bss = "on", []fakeBSS{{"Cafe", -44, "", 2437}} })
+	p.tick()
+	if st := p.status(); st.Link != "connected" || st.SSID != "Cafe" || len(st.Saved) != 1 || st.Saved[0] != "Cafe" {
+		t.Fatalf("expected only the saved network after wake: %+v", st)
+	}
+}
+
+func TestCarWiFiWakeSearchTimeout(t *testing.T) {
+	p, _, f := carProvider(t)
+	defer p.release(errors.New("stopped"), false)
+	f.do(func() { f.p2p = "on" })
+	if err := p.car.writeSaved([]savedNet{{ssid: "Cafe", open: true}}); err != nil {
+		t.Fatal(err)
+	}
+	p.enabled = true
+	p.tick()
+	if err := p.scan(); err != nil {
+		t.Fatal(err)
+	}
+	// The hotspot is still in the scan results but the station disconnected.
+	f.do(func() { f.p2p, f.current, f.disconnected = "off", "", true })
+	p.auto.boot -= time.Hour
+	p.tick()
+	if f.called("SelectNetwork") != 0 || f.called("Scan") != 1 {
+		t.Fatal("joined or scanned while waiting for P2P")
+	}
+	p.backAt = time.Now().Add(-wifiBackMax)
+	p.tick()
+	if f.called("SelectNetwork") != 0 || f.called("Scan") != 2 {
+		t.Fatal("expected a fresh scan after the timeout")
+	}
+	p.tick()
+	if f.called("SelectNetwork") != 1 {
+		t.Fatal("did not join from the fresh scan")
+	}
 }
 
 // At start-up the radio is held for P2P too, and P2P that connman never

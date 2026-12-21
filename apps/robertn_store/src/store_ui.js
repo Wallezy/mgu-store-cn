@@ -17,8 +17,9 @@ const { gridView, listView } = require('./am_store_widgets.js');
  * status line), pick (the GitHub repo being added: { repo, probe (the
  * updater's answer, null while it looks), tokenNote (Add token's status
  * belongs on its page) }, or null), uplinkNote (the uplink's refusal of the
- * last Wi-Fi or preferred-connection request), removeNote (the updater's
- * refusal of the last Remove: { id, error, by }, on that component's page), logsNote (the refusal of
+ * last Wi-Fi or preferred-connection request), actionNote (why the last Remove or Undo update failed:
+ * { id, op, error, by }, on that component's page), restartNote (why the last Restart head unit was not
+ * sent or was refused), logsNote (the refusal of
  * the last Save logs), held (the Installed lists'
  * rows to keep in this order: { apps, services } ids, and restart: whether
  * its Restart now shows; or null) }.
@@ -63,7 +64,7 @@ const { gridView, listView } = require('./am_store_widgets.js');
  */
 const { githubEnabled, PHASE, percent, rowAction, capacityWarning, statusLine, repositories, sourceLabel, sourceState, sourceActions, sourceChannel, sourceAccount,
     tokenLabel, tokenState, tokenSources, accountsState, loginStatus, loginCode, phoneState, phoneAddress, hmiNames,
-    notForUnit, removable, requiredAlone, undoable, setupable, pickOptions, probeStatus, removeRefusal, sourceNames, listed, startPending,
+    notForUnit, removable, requiredAlone, undoable, setupable, pickOptions, probeStatus, actionRefusal, sourceNames, listed, startPending,
     offersOf, offerFor, componentFor, codeLabel, codeState } = require('./store_view.js');
 
 const GREEN = '#35d07f';
@@ -173,7 +174,8 @@ function safeModeOff(m) {
 /* Why the last restart failed or was refused, beside Restart head unit. */
 function restartFailed(m) {
     const st = m.connected ? m.st : null;
-    return st && st.rebootError && !st.busy ? tr("Restart failed: {0}", st.rebootError) : null;
+    const why = (st && st.rebootError) || m.restartNote;
+    return why && !(st && st.busy) ? tr("Restart failed: {0}", why) : null;
 }
 
 /* The icon fields of a component: its picture (components[].icon, a file
@@ -278,7 +280,7 @@ function storeView(m, page) {
     const name = sourceNames(list, srcs);
     const checking = !!(m.connected && m.st && m.st.catalog && m.st.catalog.checking);
     const online = m.connected && m.st && m.st.online;
-    const status = busyRow ? '' : statusLine(st, m.connected, m.secret);
+    const status = busyRow ? '' : statusLine(st, m.connected, m.secret, m.restartNote);
     return {
         title: { text: tr("Store") },
         subtitle: busyRow ? { text: `${busy.phase === 'download' ? tr("Downloading {0} %", percent(busy)) : tr(PHASE[busy.phase] || 'Installing')} · ${nameOf(busyRow)}`, color: BLUE }
@@ -397,14 +399,21 @@ function storageSize(bytes) {
 function storageView(m) {
     const c = (m.connected && m.st && m.st.capacity) || {};
     const u = c.uids || {};
-    return {
-        available: { text: storageSize(c.available), color: c.lowSpace ? AMBER : Number.isFinite(c.available) ? GREEN : DIM },
-        used: { text: storageSize(c.used) },
-        reserved: { text: storageSize(c.reserved) },
-        files: { text: Number.isFinite(c.filesFree) ? String(c.filesFree) : '–', color: c.lowFiles ? AMBER : 'text' },
+    const values = {
+        dataTitle: { text: tr("Data") + '  (/var/opt)' },
+        systemTitle: { text: tr("System") + '  (/)' },
         ids: { text: u.size ? `${u.free} / ${u.size}` : '–', color: u.free === 0 ? AMBER : 'text' },
         held: { text: Number.isFinite(u.held) ? String(u.held) : '–' }
     };
+    function volume(prefix, v) {
+        values[prefix + 'available'] = { text: storageSize(v.available), color: v.lowSpace ? AMBER : Number.isFinite(v.available) ? GREEN : DIM };
+        values[prefix + 'used'] = { text: storageSize(v.used) };
+        values[prefix + 'reserved'] = { text: storageSize(v.reserved) };
+        values[prefix + 'files'] = { text: Number.isFinite(v.filesFree) ? String(v.filesFree) : '–', color: v.lowFiles ? AMBER : 'text' };
+    }
+    volume('', c);
+    volume('system_', c.system || {});
+    return values;
 }
 
 function networkRows(m) {
@@ -609,8 +618,8 @@ function appView(m, page) {
             notes.push([failed, AMBER]);
         }
     }
-    if (m.removeNote && m.removeNote.id === c.id && c.installed) {
-        notes.push([removeRefusal(m.removeNote, rawComps(m)), AMBER]);
+    if (m.actionNote && m.actionNote.id === c.id && c.installed) {
+        notes.push([actionRefusal(m.actionNote, rawComps(m)), AMBER]);
     }
     ['note1', 'note2', 'note3'].forEach((k, i) => {
         v[k] = notes[i] ? { text: String(notes[i][0]).slice(0, 80), color: notes[i][1] } : { text: '' };

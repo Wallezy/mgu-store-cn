@@ -1,5 +1,6 @@
 /* main.c's embed layouts with embed.c stood in for (its connection and surface as these stubs say) and the test
- * process as the HMI: what X_READY offers, X_MODE's layouts granted, switched and refused, X_STATE with the layout,
+ * process as the HMI: what X_READY offers (its first 22 words as mgu-render 0.7.0's), X_MODE's layouts granted,
+ * switched and refused, X_STATE with the layout,
  * the surface and size asked of embed.c for the app shown, and the marker's templates published only once the HMI
  * started after it (an existing app's box kept while a marker the HMI did not load is there). */
 #define main renderer_main
@@ -131,18 +132,27 @@ static void write_marker(const char *text, int loaded)
     assert(rename(tmp, marker) == 0);
 }
 
-#define ALL "page 0x500 104 88 1796 632 LT_State_A4A_WelcomeApp.pbw\n" \
-            "wide 0x501 0 88 1920 632 LT_State_A4A_StockExchange.pbw\n" \
-            "wide-noback 0x501 0 88 1920 632 LT_State_A4A_NewsDetailsPlayer.pbw\n"
+/* mgu-render 0.7.0's templates (its marker), and with wide-noback-tall's */
+#define ALL3 "page 0x500 104 88 1796 632 LT_State_A4A_WelcomeApp.pbw\n" \
+             "wide 0x501 0 88 1920 632 LT_State_A4A_StockExchange.pbw\n" \
+             "wide-noback 0x501 0 88 1920 632 LT_State_A4A_NewsDetailsPlayer.pbw\n"
+#define ALL ALL3 "wide-noback-tall 0x502 0 76 1920 644 LT_State_A4A_WeatherOverviewPlayer.pbw\n"
 #define PAGE "page 0x500 104 88 1796 632 LT_State_A4A_WelcomeApp.pbw\n"
 
-static int ready_is(uint32_t modes, uint32_t layouts, const int page[4], const int wide[4], const int noback[4])
+/* X_READY: 27 words; the first 22 as mgu-render 0.7.0 sends them (word 13: the layouts it knows), then every layout
+   and wide-noback-tall's box */
+static int ready_is(uint32_t modes, uint32_t layouts, const int page[4], const int wide[4], const int noback[4],
+                    const int tall[4])
 {
     uint32_t l = 0;
     const uint32_t *x = got(X_READY, 0, &l);
-    if (!x || l != X_READY_WORDS * 4 || x[1] != modes || x[13] != layouts || (x[2] & ~0x3ffu)) return 0;
+    if (!x || l != 27 * 4 || x[0] != 1 || x[1] != modes || x[13] != (layouts & 7) || x[22] != layouts ||
+        (x[2] & ~0x3ffu) || x[11] != GFX_PIXMAP_SIDE)
+        return 0;
     for (int k = 0; k < 4; k++)
-        if ((int)x[3 + k] != page[k] || (int)x[14 + k] != wide[k] || (int)x[18 + k] != noback[k]) return 0;
+        if ((int)x[3 + k] != page[k] || (int)x[14 + k] != wide[k] || (int)x[18 + k] != noback[k] ||
+            (int)x[23 + k] != tall[k])
+            return 0;
     return 1;
 }
 
@@ -155,9 +165,84 @@ static void shows(client *c)
     send_state(c);
 }
 
+static void test_displays(void)
+{
+    write_marker(ALL, 1);
+    o_mode((void *)1, NULL, WL_OUTPUT_MODE_CURRENT, 1440, 540, 60000);
+    client *c = connect_app("retrofit");
+    drain();
+    const uint32_t *ready = got(E_READY, 0, NULL), *x = got(X_READY, 0, NULL);
+    CHECK(ready && ready[1] == 1920 && ready[2] == 720 && x && x[1] == 1 && x[7] == 108 && x[8] == 82 &&
+          x[9] == 1790 && x[10] == 638, "smaller output alone: layer with the design-size screen and app area");
+    c->x = 108; c->y = 82; c->w = 1790; c->h = 638;
+    struct rect r = destination(c);
+    CHECK(r.x == 81 && r.y == 62 && r.w == 1343 && r.h == 478, "layer: rounded edges, flush with the output bottom");
+    o_mode((void *)1, NULL, WL_OUTPUT_MODE_CURRENT, 1280, 480, 60000);
+    r = destination(c);
+    CHECK(r.x == 72 && r.y == 55 && r.w == 1193 && r.h == 425, "1280x480: the app keeps its margins");
+    cfg.app_area[2] = 1000;
+    c->w = 1000;
+    r = destination(c);
+    CHECK(r.x == 108 && r.w == 1000, "an explicit layer area stays in output pixels");
+    cfg.app_area[2] = 0;
+    c->w = 1790;
+
+    o_mode((void *)1, NULL, WL_OUTPUT_MODE_CURRENT, 1920, 720, 60000);
+    struct candidate p = {0};
+    hmi_dst(&p, NULL, 240, 90, 1440, 540);
+    hmi_config(&p, NULL, 1920, 720);
+    CHECK(destination(c).x == 108, "a surface that has not identified itself cannot move an app");
+    hmi_stats(&p, NULL, 0, 0, 0, 1, "/usr/bin/layouts-hmi");
+    hmi_dst(&p, NULL, 0, 0, 0, 0);
+    r = destination(c);
+    CHECK(r.x == 321 && r.y == 152 && r.w == 1343 && r.h == 478, "HMI inset on a stock output, through a transient empty event");
+    c->visible = c->frames_shown = c->nclaim = 1;
+    c->claim[0][2] = 1790; c->claim[0][3] = 638;
+    c->cl = (struct ivi_controller_layer *)1;  /* shown, no compositor requests */
+    CHECK(touch_owner_at(321, 152, 1) == 0 && touch_owner_at(1663, 629, 1) == 0 &&
+          touch_owner_at(320, 152, 1) < 0 && touch_owner_at(321, 151, 1) < 0 && touch_owner_at(1664, 629, 1) < 0 &&
+          touch_owner_at(1663, 630, 1) < 0, "layer: first and last pixels, excluding the margins");
+    c->cl = NULL;
+    c->xf.s = 2; c->xf.ox = 10; c->xf.oy = 4;
+    touch_send(0, 2, 396, 182);
+    c->fingers = 1;
+    touch_finger(0, 2, 7, 396, 182);
+    drain();
+    const uint32_t *t = got(EI_TOUCH, 0, NULL), *f = got(X_FINGER, 0, NULL);
+    float tx = 0, ty = 0;
+    if (t) { memcpy(&tx, t + 1, 4); memcpy(&ty, t + 2, 4); }
+    CHECK(t && f && f[1] == 7 && t[1] == f[2] && t[2] == f[3] && fabsf(tx - 45) < 0.1 && fabsf(ty - 18) < 0.1,
+          "touch and finger invert the layer destination, then the app's scale and offsets");
+    drop_app(c);
+
+    c = connect_app("in-page");
+    drain();
+    x = got(X_READY, 0, NULL);
+    CHECK(x && x[1] == 3 && x[3] == 104 && x[4] == 88 && x[5] == 1796 && x[6] == 632, "full HMI buffer: original embed box");
+    set_mode(c, MODE_EMBED, LAYOUT_PAGE);
+    shows(c);
+    c->nclaim = 1; c->claim[0][2] = 100; c->claim[0][3] = 100;
+    CHECK(touch_owner_at(318, 156, 1) == 0 && touch_owner_at(317, 156, 1) < 0 &&
+          touch_owner_at(392, 230, 1) == 0 && touch_owner_at(393, 231, 1) < 0, "embed: claim follows the scaled page in its inset");
+    drop_app(c);
+    update_all();
+    hmi_config(&p, NULL, 1440, 540);
+    CHECK(!embed_available(), "small HMI buffer: a fixed-size template would clip");
+    centre = NULL;
+    o_mode((void *)1, NULL, WL_OUTPUT_MODE_CURRENT, 2880, 960, 60000);
+    c = connect_app("id8");
+    drain();
+    ready = got(E_READY, 0, NULL); x = got(X_READY, 0, NULL);
+    CHECK(ready && ready[1] == 2880 && ready[2] == 960 && x && x[7] == 0 && x[8] == 76 && x[9] == 2880 && x[10] == 764,
+          "iDrive 8 keeps the title and climate strips");
+    drop_app(c);
+    o_mode((void *)1, NULL, WL_OUTPUT_MODE_CURRENT, 1920, 720, 60000);
+}
+
 int main(void)
 {
-    static const int page[4] = { 104, 88, 1796, 632 }, wide[4] = { 0, 88, 1920, 632 }, none[4] = { 0 };
+    static const int page[4] = { 104, 88, 1796, 632 }, wide[4] = { 0, 88, 1920, 632 }, tall[4] = { 0, 76, 1920, 644 },
+                     none[4] = { 0 };
     int fd = mkstemp(marker);
     assert(fd >= 0);
     close(fd);
@@ -174,34 +259,45 @@ int main(void)
     write_marker(ALL, 1);
     client *c = connect_app("a");
     drain();
-    CHECK(ready_is(3, 7, page, wide, wide), "X_READY: every layout the HMI loaded, each box, 22 words");
+    CHECK(ready_is(3, 15, page, wide, wide, tall), "X_READY: every layout the HMI loaded, each box; word 13 as 0.7.0's");
+    drop_app(c);
+    write_marker(ALL3, 1);
+    c = connect_app("a");
+    drain();
+    CHECK(ready_is(3, 7, page, wide, wide, none), "X_READY: 0.7.0's templates: its 22 words, then 7 and no tall box");
+    drop_app(c);
+    write_marker(PAGE "wide-noback-tall 0x502 0 76 1920 644 LT_State_A4A_WeatherOverviewPlayer.pbw\n", 1);
+    c = connect_app("a");
+    drain();
+    CHECK(ready_is(3, 9, page, none, none, tall), "X_READY: the page layout and wide-noback-tall: word 13 1, word 22 9");
     drop_app(c);
     write_marker(PAGE, 1);
     c = connect_app("a");
     drain();
-    CHECK(ready_is(3, 1, page, none, none), "X_READY: the page layout alone, no wide box");
+    CHECK(ready_is(3, 1, page, none, none, none), "X_READY: the page layout alone, no wide box");
     drop_app(c);
     write_marker("", 1);
     c = connect_app("a");
     drain();
-    CHECK(ready_is(3, 1, page, none, none), "X_READY: an empty marker (an older mgu-render-hmi.sh): the page layout, the conf's box");
+    CHECK(ready_is(3, 1, page, none, none, none), "X_READY: an empty marker (an older mgu-render-hmi.sh): the page layout, the conf's box");
     drop_app(c);
+    test_displays();
     unlink(marker);
     c = connect_app("a");
     drain();
-    CHECK(ready_is(1, 0, none, none, none), "X_READY: no marker (no templates, iDrive 8): no embed, no layout, 22 words");
+    CHECK(ready_is(1, 0, none, none, none, none), "X_READY: no marker (no templates, iDrive 8): no embed, no layout");
     drop_app(c);
     write_marker(ALL, 1);
     cfg.embed = 0;
     c = connect_app("a");
     drain();
-    CHECK(ready_is(1, 0, none, none, none), "X_READY: embed off: no layout");
+    CHECK(ready_is(1, 0, none, none, none, none), "X_READY: embed off: no layout");
     drop_app(c);
     cfg.embed = 1;
     st_connected = 0;
     c = connect_app("a");
     drain();
-    CHECK(ready_is(1, 0, none, none, none), "X_READY: the compositor not connected: no layout");
+    CHECK(ready_is(1, 0, none, none, none, none), "X_READY: the compositor not connected: no layout");
     drop_app(c);
     st_connected = 1;
 
@@ -215,9 +311,9 @@ int main(void)
     CHECK(c->mode == MODE_EMBED && c->layout == LAYOUT_WIDE && embed_owner == c && st_id == 0x501 && st_w == 1920 &&
           st_h == 632, "X_MODE 2 1: the wide layout, its surface and size asked of embed.c");
     CHECK(state_is(count(X_STATE) - 1, MODE_EMBED, LAYOUT_WIDE), "X_STATE: embed, the wide layout");
-    float bx, by;
-    origin(c, &bx, &by);
-    CHECK(bx == 0 && by == 88, "the app's origin: the wide box's");
+    struct rect dest;
+    dest = destination(c);
+    CHECK(dest.x == 0 && dest.y == 88, "the app's origin: the wide box's");
     c->nclaim = 1; c->claim[0][0] = 0; c->claim[0][1] = 0; c->claim[0][2] = 50; c->claim[0][3] = 50;
     CHECK(touch_owner_at(10, 100, 1) == 0 && touch_owner_at(10, 50, 1) < 0, "touch: in the wide box from x 0, not above it");
 
@@ -229,13 +325,32 @@ int main(void)
           "X_MODE 2 2: wide-noback on the same surface: nothing made again, still shown");
     CHECK(state_is(0, MODE_EMBED, LAYOUT_WIDE_NOBACK) && count(E_TICK) == 1, "X_STATE with the new layout, and a TICK");
 
+    /* wide-noback (632 rows, 0x501) and wide-noback-tall (644, 0x502): one surface and size at a time */
+    mode[1] = LAYOUT_WIDE_NOBACK_TALL;
+    c->dirty = 0;
+    handle(c, X_MODE, (const uint8_t *)mode, 8);
+    drain();
+    CHECK(c->layout == LAYOUT_WIDE_NOBACK_TALL && embed_owner == c && st_wants == wants + 1 && st_id == 0x502 &&
+          st_w == 1920 && st_h == 644 && c->dirty, "X_MODE 2 3: wide-noback-tall, its own surface and size, the frame drawn again");
+    CHECK(state_is(0, MODE_EMBED, LAYOUT_WIDE_NOBACK_TALL) && count(E_TICK) == 1, "X_STATE: wide-noback-tall (3), and a TICK");
+    dest = destination(c);
+    CHECK(dest.x == 0 && dest.y == 76, "the app's origin: the tall box's, row 76");
+    CHECK(touch_owner_at(10, 78, 1) == 0 && touch_owner_at(10, 75, 1) < 0 && touch_owner_at(10, 125, 1) == 0 &&
+          touch_owner_at(10, 127, 1) < 0, "touch: in the tall box from row 76, the claim from its top");
+    mode[1] = LAYOUT_WIDE_NOBACK;
+    handle(c, X_MODE, (const uint8_t *)mode, 8);
+    drain();
+    CHECK(c->layout == LAYOUT_WIDE_NOBACK && embed_owner == c && st_wants == wants + 2 && st_id == 0x501 &&
+          st_h == 632 && state_is(0, MODE_EMBED, LAYOUT_WIDE_NOBACK), "back to wide-noback: its surface and size again");
+    wants = st_wants;
+
     handle(c, X_MODE, (const uint8_t *)mode, 4);
     drain();
     CHECK(c->layout == LAYOUT_PAGE && embed_owner == c && st_id == 0x500 && st_w == 1796 && st_wants == wants + 1 &&
           c->dirty, "X_MODE 2 (one word, as older clients send): the page layout, its surface again, the frame drawn again");
     CHECK(state_is(0, MODE_EMBED, LAYOUT_PAGE) && count(E_TICK) == 1, "X_STATE: the page layout, and a TICK");
-    origin(c, &bx, &by);
-    CHECK(bx == 104 && by == 88 && touch_owner_at(50, 100, 1) < 0, "the page box's origin, nothing claimed left of it");
+    dest = destination(c);
+    CHECK(dest.x == 104 && dest.y == 88 && touch_owner_at(50, 100, 1) < 0, "the page box's origin, nothing claimed left of it");
 
     handle(c, X_MODE, (const uint8_t *)mode, 4);
     drain();
@@ -246,6 +361,10 @@ int main(void)
     drain();
     CHECK(error_is("embed: no such layout") && state_is(0, MODE_EMBED, LAYOUT_PAGE) && c->layout == LAYOUT_PAGE,
           "an unknown layout: ERROR, X_STATE as it is, nothing changed");
+    mode[1] = LAYOUTS;
+    handle(c, X_MODE, (const uint8_t *)mode, 8);
+    drain();
+    CHECK(error_is("embed: no such layout") && c->layout == LAYOUT_PAGE, "the layout after wide-noback-tall: no such layout");
 
     write_marker(PAGE, 1);
     template_loaded();
@@ -255,6 +374,17 @@ int main(void)
     CHECK(error_is("embed: the wide layout is not available (its page template is not loaded)") &&
           state_is(0, MODE_EMBED, LAYOUT_PAGE) && c->layout == LAYOUT_PAGE && st_id == 0x500,
           "a layout the HMI did not load: ERROR, X_STATE as it is, nothing changed");
+    write_marker(ALL3, 1);
+    template_loaded();
+    mode[1] = LAYOUT_WIDE_NOBACK_TALL;
+    handle(c, X_MODE, (const uint8_t *)mode, 8);
+    drain();
+    CHECK(error_is("embed: the wide-noback-tall layout is not available (its page template is not loaded)") &&
+          state_is(0, MODE_EMBED, LAYOUT_PAGE) && c->layout == LAYOUT_PAGE && st_id == 0x500,
+          "wide-noback-tall where the HMI loaded 0.7.0's templates: ERROR, X_STATE as it is, nothing changed");
+    write_marker(PAGE, 1);
+    template_loaded();
+    mode[1] = LAYOUT_WIDE;
     uint32_t layer = MODE_LAYER;
     handle(c, X_MODE, (const uint8_t *)&layer, 4);
     drain();
@@ -308,6 +438,7 @@ int main(void)
     update_all();
     CHECK(st_id == 0x500 && st_w == 1796, "no app shown and the wide template gone: the page layout's");
 
+    test_displays();
     unlink(marker);
     printf("test_layouts: %d checks pass\n", pass);
     return fails != 0;

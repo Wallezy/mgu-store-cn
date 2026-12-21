@@ -1,6 +1,15 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.64",
+      "changes": [
+        "商店字体独立安装，减少系统分区占用。",
+        "分别展示系统和数据空间，补充重启和撤销失败原因。"
+      ],
+      "upstreamVersion": "0.9.63",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.62",
       "changes": [
         "按来源筛选应用，查看存储空间和可用应用名额。",
@@ -127,26 +136,17 @@
       ],
       "upstreamVersion": "0.9.40",
       "cnRevision": 1
-    },
-    {
-      "version": "0.9.42",
-      "changes": [
-        "应用详情新增中文更新说明，可翻看历史版本。",
-        "显示对应上游版本和国内版修订，方便核对。"
-      ],
-      "upstreamVersion": "0.9.39",
-      "cnRevision": 2
-    },
-    {
-      "version": "0.9.41",
-      "changes": [
-        "新增安全模式提示和退出入口。"
-      ],
-      "upstreamVersion": "0.9.39",
-      "cnRevision": 1
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.92",
+      "changes": [
+        "增加分区空间与文件名额诊断，更新来源检查规则。"
+      ],
+      "upstreamVersion": "0.8.91",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.89",
       "changes": [
@@ -277,35 +277,17 @@
       ],
       "upstreamVersion": "0.8.46",
       "cnRevision": 1
-    },
-    {
-      "version": "0.8.46",
-      "changes": [
-        "加快下载和安装，减少等待。",
-        "自动修复应用时保持安全模式。"
-      ],
-      "upstreamVersion": "0.8.45",
-      "cnRevision": 1
-    },
-    {
-      "version": "0.8.44",
-      "changes": [
-        "检查更新时同时获取版本说明。",
-        "手机管理页可查看各应用的更新内容。"
-      ],
-      "upstreamVersion": "0.8.42",
-      "cnRevision": 2
-    },
-    {
-      "version": "0.8.43",
-      "changes": [
-        "支持安全模式，保留国内更新渠道和迁移保护。"
-      ],
-      "upstreamVersion": "0.8.42",
-      "cnRevision": 1
     }
   ],
   "mgu-deploy": [
+    {
+      "version": "0.8.49",
+      "changes": [
+        "回收安装中断遗留的副本，保留恢复所需快照。"
+      ],
+      "upstreamVersion": "0.8.48",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.48",
       "changes": [
@@ -439,6 +421,14 @@
   ],
   "mgu-render": [
     {
+      "version": "0.8.3",
+      "changes": [
+        "适配较小的 iDrive 7 屏幕及触控坐标，增加全高页面布局。"
+      ],
+      "upstreamVersion": "0.8.2",
+      "cnRevision": 1
+    },
+    {
       "version": "0.7.1",
       "changes": [
         "支持应用内嵌宽屏布局，减少布局切换时的缓冲区占用。"
@@ -557,6 +547,14 @@
     }
   ],
   "mgu-uplink": [
+    {
+      "version": "0.7.33",
+      "changes": [
+        "改善车机唤醒后 Wi-Fi 直连和热点重连。"
+      ],
+      "upstreamVersion": "0.7.32",
+      "cnRevision": 1
+    },
     {
       "version": "0.7.31",
       "changes": [
@@ -690,6 +688,16 @@
         "支持 MainApp 6.4.8 的应用保护。"
       ],
       "upstreamVersion": "1.7.2",
+      "cnRevision": 1
+    }
+  ],
+  "mgu-store-fonts": [
+    {
+      "version": "1.0.1",
+      "changes": [
+        "提供离线语言字体，补齐国内版简繁体字形。"
+      ],
+      "upstreamVersion": "1.0.0",
       "cnRevision": 1
     }
   ]

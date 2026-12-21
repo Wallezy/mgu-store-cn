@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+## 0.8.49
+
+- 回收安装中断遗留的副本，保留恢复所需快照。
+
 ## 0.8.48
+
+- App installs can reclaim abandoned package copies on the system partition when the deploy tool can identify the interrupted write.
+- Deployment history keeps stock, the three latest snapshots and any snapshot needed for recovery. App and tool rollback versions are separate.
+- Install errors name the system or data partition that lacks space or free inodes.
+
+## 0.8.47
 
 - 改善安装空间检查、异常重启恢复及安全模式判断。
 

@@ -25,7 +25,8 @@ either on the app's own layer over the HMI or inside the app's own HMI page.
     the HMI, through the HMI's own compositor (`wayland-1`): the HMI's title
     bar, popups, camera, BACK and HOME behave as on any stock page
     (display-bridge's placement). The app's page picks the layout: the regular
-    page box, or the whole width under the title bar ("Embed layouts").
+    page box, or the whole width under the title bar, on the full-screen page
+    from row 76 if it asks ("Embed layouts").
 - **Only the app in front shows**: a foreground gate reads the HMI's
   `RemoteHmiApplication` (iDrive 8: `RemoteHmiApplication2`) stack and the
   kernel's peer uid of each connection.
@@ -41,6 +42,14 @@ either on the app's own layer over the HMI or inside the app's own HMI page.
 
 It is a Store tool component (`component.json`, `mguProvides: renderer`,
 optional): installed and updated by the updater like the other tools.
+
+## License
+
+The combined renderer is licensed under [GPL-3.0-or-later](LICENSE).
+[LICENSE.mgu-renderd](LICENSE.mgu-renderd) covers the MIT-licensed code
+incorporated from idrive7-apps and IterioDev's mgu-renderd. See
+[third-party notices](../../THIRD_PARTY_NOTICES.md) for the other components.
+The [package notice](NOTICE) explains how to find the source for a release.
 
 ## Where it comes from
 
@@ -63,7 +72,7 @@ from the installed HmiMain3D.
 `/var/opt/mgu-render/current/`: `mgu-render`, `mgu-render.conf`,
 `foreground_gate` (on the unit's vsomeip: 3.1, or 2 from 2.10 on), `foreground_gate.js` (starts
 `foreground_gate`, for a configuration that names it), `hmi_template.js`, `mgu-render-hmi.sh`,
-`mgu_render_client.js` (for apps to copy), `LICENSE.mgu-renderd`.
+`mgu_render_client.js` (for apps to copy), `NOTICE`, `LICENSE`, `LICENSE.mgu-renderd`.
 
 - `mgu-render.socket` (sockets.target): `/run/mgu-render/render.sock`,
   0660, group `tm_oap_app`; once it listens, `mgu-render --share` links the
@@ -97,13 +106,15 @@ embed layout: the page layout's always, each wide one only when HmiMain3D has
 what it needs and no stock widget file in the HMI's widget folders defines
 its name (the journal says why one is left out). They go into HmiMain3D's
 widgets before the HMI starts, at every boot, the wide ones only with the page
-layout's. After two boots in a row that mounted the wide ones and ended in an
-HMI failure, the page layout's is mounted alone from then on. After two such
-boots with the page layout's alone, it is no longer mounted: the HMI starts
-with its stock widgets, apps that ask for the embed placement get their layer,
-and `status.json` gets `"hmi": "failed"` with the `problem` `In-page drawing
-unavailable: the HMI failed with the page template`. A firmware update, or a
-template that comes out different, starts the count again.
+layout's. After two boots in a row that mounted `wide-noback-tall`'s and ended
+in an HMI failure, it is left out from then on. After two such boots with the
+other wide ones, or at once when there are none, the page layout's is mounted
+alone. After two such boots with the page layout's alone, it is no longer
+mounted: the HMI starts with its stock widgets, apps that ask for the embed
+placement get their layer, and `status.json` gets `"hmi": "failed"` with the
+`problem` `In-page drawing unavailable: the HMI failed with the page template`.
+A firmware update, or a template that comes out different, starts the count
+again.
 
 ## Embed buffers
 
@@ -246,13 +257,23 @@ skipped. The unit-specific ones:
 
 | Key | iDrive 7 | iDrive 8 |
 |---|---|---|
-| screen, app area | read from Winston's output: 1920×720, area 108,82,1790,638 | 2880×960, area 0,76,2880,764 |
+| screen, app area | 1920×720 design, area 108,82,1790,638 | 2880×960, area 0,76,2880,764 |
 | `touch_iface`, `touch_saddr` | `vlan73`, `160.48.199.115` (`auto`: `lo` when there is no vlan73) | same |
-| `touch_area` | 0,0,1920,720 (`auto` by screen size) | 0,76,2880,764 |
+| `touch_area` | whole output | 0,76,2880,764 |
 | `embed`, `embed_area` | 1, 104,88,1796,632 | never offered: no HmiMain3D, so no template is loaded |
 | `embed_zero_copy`, `tick_early`, `readback_pbo`, `embed_finish` | 1, 1, 1, 0 (embed: "Embed buffers") | same |
 | `fps`, `fps.<app>` | 0: an app that asks for a rate (the Store: 60) gets it; N: N frames a second in its place, for every such app or one (`fps.robertn_store = 30`) | same |
 | `foreground_gate`, `hmi_process` | `foreground_gate`, `HmiMain3D` | the gate reads `RemoteHmiApplication2` from `oap-mainapp21` |
+
+On a smaller iDrive 7 centre display, apps keep their 1920×720 layout.
+mgu-render fits layers to the rectangle where Winston shows the HMI,
+including its offset. Without that rectangle it uses the HMI buffer size
+if it fits, otherwise the output. The HMI scales its own embedded pages.
+A smaller HMI buffer cannot fit the page templates, so apps get layer mode.
+
+Touch coordinates and `touch_area` are in output pixels. An explicit
+`app_area` keeps layer placements in output pixels too. Selecting a
+specific `screen_id` disables automatic fitting.
 
 ### On the car
 
@@ -302,6 +323,7 @@ as its widget, and the app asks for that layout (PROTOCOL.md, "Embed layouts"):
 | `page` | `LT_State_A4A_WelcomeApp` | 104,88 1796×632 | its back column left of the box |
 | `wide` | `LT_State_A4A_StockExchange` | 0,88 1920×632 | its `<` arrow drawn over the app's left edge; touch there goes back while the app leaves it unclaimed |
 | `wide-noback` | `LT_State_A4A_NewsDetailsPlayer` | 0,88 1920×632 | none over the app, no touch back (BACK, HOME and the OPTION panel work) |
+| `wide-noback-tall` | `LT_State_A4A_WeatherOverviewPlayer` | 0,76 1920×644 | as `wide-noback`, with its tab under the Home icon over the app's top-left corner (x 0–95, y 76–85) |
 
 `LAYOUTS` in the client names each layout's widget. A page and its layout go
 together: in another layout's box the page stays black. A wide layout is

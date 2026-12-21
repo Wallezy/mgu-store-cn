@@ -235,6 +235,8 @@
     "Cannot connect to GitHub": "無法連線至GitHub",
     "Save logs": "儲存 Log",
     "Saving": "正在儲存",
-    "Logs saved": "Log 已儲存"
+    "Logs saved": "Log 已儲存",
+    "System": "主機",
+    "Data": "應用程式儲存"
   }
 }

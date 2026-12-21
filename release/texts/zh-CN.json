@@ -26,5 +26,9 @@
   "mgu-python": {
     "title": "Python",
     "description": "为在主机上用 Python 构建的应用提供 Python 3.12"
+  },
+  "mgu-store-fonts": {
+    "title": "商店字体",
+    "description": "为应用商店提供离线界面字体。"
   }
 }

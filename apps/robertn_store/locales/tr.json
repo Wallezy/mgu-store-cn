@@ -233,6 +233,8 @@
     "Cannot connect to GitHub": "GitHub bağlantısı kurulamadı",
     "Save logs": "Günlükleri kaydet",
     "Saving": "Kaydediliyor",
-    "Logs saved": "Günlükler kaydedildi"
+    "Logs saved": "Günlükler kaydedildi",
+    "System": "Sistem",
+    "Data": "Veri"
   }
 }
