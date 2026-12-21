@@ -122,6 +122,20 @@
         "contribution": "商店界面、绘图和应用框架中的复用代码；具体作者和范围见 THIRD_PARTY_NOTICES.md。",
         "source": "https://github.com/robertnisipeanu/mgu-store"
       }
+    ],
+    "mgu-store-fonts": [
+      {
+        "role": "author",
+        "name": "Robert Nisipeanu",
+        "contribution": "应用商店语言字体与离线字形生成工具。",
+        "source": "https://github.com/robertnisipeanu/mgu-store"
+      },
+      {
+        "role": "adaptation",
+        "name": "Wallezy",
+        "contribution": "国内版简体与繁体中文字形适配。",
+        "source": "https://github.com/Wallezy/mgu-store-cn"
+      }
     ]
   }
 }

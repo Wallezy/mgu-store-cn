@@ -5,7 +5,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '../..');
 const { contributorsOf } = require('../../native/mgu-updater/js/contributors');
 const all = require('../release').components();
-assert.strictEqual(all.length, 7);
+assert.deepStrictEqual(all.map(c => c.id).sort(), Object.keys(require('../contributors.json').components).sort());
 all.forEach((c) => assert.deepStrictEqual(contributorsOf(c.contributors), c.contributors, c.id + ': reviewed record'));
 const generated = require('../../apps/robertn_store/tools/gen_contributors').files();
 const tree = require('../../apps/robertn_store/mgu-app.json').tree;
