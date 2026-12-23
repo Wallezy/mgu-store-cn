@@ -83,9 +83,6 @@ func withLocal(base map[string]string) map[string]string {
 	if v, ok := base["store_app"]; ok {
 		conf["store_app"] = v
 	}
-	if cnEnabled(base) {
-		conf["distribution_channel"] = cnDistribution
-	}
 	return conf
 }
 
