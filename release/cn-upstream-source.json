@@ -1,32 +1,32 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "d99520096a8e2ab02632476fe232bac28c520d50",
+  "commit": "5b367ff8b33caca82a00715eb9af537aa19e228d",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
-      "version": "0.9.64",
-      "upstreamVersion": "0.9.63",
+      "version": "0.9.65",
+      "upstreamVersion": "0.9.64",
       "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.92",
-      "upstreamVersion": "0.8.91",
+      "version": "0.8.97",
+      "upstreamVersion": "0.8.96",
       "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.49",
-      "upstreamVersion": "0.8.48",
+      "version": "0.8.52",
+      "upstreamVersion": "0.8.51",
       "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.8.3",
-      "upstreamVersion": "0.8.2",
+      "version": "0.8.4",
+      "upstreamVersion": "0.8.3",
       "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.33",
-      "upstreamVersion": "0.7.32",
+      "version": "0.7.34",
+      "upstreamVersion": "0.7.33",
       "cnRevision": 1
     },
     "app-privacy": {
@@ -38,16 +38,22 @@
       "version": "1.0.1",
       "upstreamVersion": "1.0.0",
       "cnRevision": 1
+    },
+    "mgu-store-guard": {
+      "version": "1.0.1",
+      "upstreamVersion": "1.0.0",
+      "cnRevision": 1
     }
   },
   "pathSources": {
-    "apps/robertn_store": "d99520096a8e2ab02632476fe232bac28c520d50",
-    "native/mgu-updater": "d99520096a8e2ab02632476fe232bac28c520d50",
-    "deploy": "d99520096a8e2ab02632476fe232bac28c520d50",
+    "apps/robertn_store": "5b367ff8b33caca82a00715eb9af537aa19e228d",
+    "native/mgu-updater": "5b367ff8b33caca82a00715eb9af537aa19e228d",
+    "deploy": "5b367ff8b33caca82a00715eb9af537aa19e228d",
     "native/app-privacy": "9dec538f529984af26528ca26baef6ccb17a4952",
-    "native/mgu-render": "d99520096a8e2ab02632476fe232bac28c520d50",
-    "native/mgu-uplink": "d99520096a8e2ab02632476fe232bac28c520d50",
-    "native/mgu-store-fonts": "d99520096a8e2ab02632476fe232bac28c520d50"
+    "native/mgu-render": "5b367ff8b33caca82a00715eb9af537aa19e228d",
+    "native/mgu-uplink": "5b367ff8b33caca82a00715eb9af537aa19e228d",
+    "native/mgu-store-fonts": "d99520096a8e2ab02632476fe232bac28c520d50",
+    "native/mgu-store-guard": "5b367ff8b33caca82a00715eb9af537aa19e228d"
   },
   "excluded": [
     "external-statistics",

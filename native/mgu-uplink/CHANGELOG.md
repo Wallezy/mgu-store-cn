@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.34
+
+- 优化 NXP 车机唤醒时的无线连接启动顺序，减少与无线 CarPlay 和 Android Auto 的冲突。
+
 ## 0.7.33
 
 - 改善车机唤醒后 Wi-Fi 直连和热点重连。

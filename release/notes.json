@@ -1,6 +1,14 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.65",
+      "changes": [
+        "增加商店保护组件，启动时恢复被其他商店替换的国内版工具。"
+      ],
+      "upstreamVersion": "0.9.64",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.64",
       "changes": [
         "商店字体独立安装，减少系统分区占用。",
@@ -139,6 +147,14 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.97",
+      "changes": [
+        "改善低空间下的应用恢复和商店授权，保留国内来源和更新渠道。"
+      ],
+      "upstreamVersion": "0.8.96",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.92",
       "changes": [
@@ -281,6 +297,15 @@
   ],
   "mgu-deploy": [
     {
+      "version": "0.8.52",
+      "changes": [
+        "改善低空间下的应用修复和 iDrive 7 磁贴恢复。",
+        "检查商店更新工具的来源。"
+      ],
+      "upstreamVersion": "0.8.51",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.49",
       "changes": [
         "回收安装中断遗留的副本，保留恢复所需快照。"
@@ -421,6 +446,14 @@
   ],
   "mgu-render": [
     {
+      "version": "0.8.4",
+      "changes": [
+        "应用目录重复时优先使用车机当前注册的安装位置。"
+      ],
+      "upstreamVersion": "0.8.3",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.3",
       "changes": [
         "适配较小的 iDrive 7 屏幕及触控坐标，增加全高页面布局。"
@@ -547,6 +580,14 @@
     }
   ],
   "mgu-uplink": [
+    {
+      "version": "0.7.34",
+      "changes": [
+        "优化 NXP 车机唤醒时的无线连接启动顺序。"
+      ],
+      "upstreamVersion": "0.7.33",
+      "cnRevision": 1
+    },
     {
       "version": "0.7.33",
       "changes": [
@@ -696,6 +737,16 @@
       "version": "1.0.1",
       "changes": [
         "提供离线语言字体，补齐国内版简繁体字形。"
+      ],
+      "upstreamVersion": "1.0.0",
+      "cnRevision": 1
+    }
+  ],
+  "mgu-store-guard": [
+    {
+      "version": "1.0.1",
+      "changes": [
+        "随商店安装，启动时检查国内版更新器与部署工具，按需恢复。"
       ],
       "upstreamVersion": "1.0.0",
       "cnRevision": 1

@@ -136,6 +136,20 @@
         "contribution": "国内版简体与繁体中文字形适配。",
         "source": "https://github.com/Wallezy/mgu-store-cn"
       }
+    ],
+    "mgu-store-guard": [
+      {
+        "role": "author",
+        "name": "Robert Nisipeanu",
+        "contribution": "商店工具启动检查与恢复。",
+        "source": "https://github.com/robertnisipeanu/mgu-store"
+      },
+      {
+        "role": "adaptation",
+        "name": "Wallezy",
+        "contribution": "国内更新渠道识别和恢复兼容。",
+        "source": "https://github.com/Wallezy/mgu-store-cn"
+      }
     ]
   }
 }

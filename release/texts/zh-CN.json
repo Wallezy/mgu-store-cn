@@ -30,5 +30,9 @@
   "mgu-store-fonts": {
     "title": "商店字体",
     "description": "为应用商店提供离线界面字体。"
+  },
+  "mgu-store-guard": {
+    "title": "商店保护",
+    "description": "启动时检查国内版更新器和部署工具，按需恢复。"
   }
 }

@@ -69,6 +69,9 @@ read as a repo tree. So a repository that has both releases and
   `component.json` and catalog entry. An app that requires a renderer is
   satisfied by any installed one, and renderers install side by side
   (native/mgu-render/README.md, "Beside other renderers").
+- **Another Store** uses its own updater id, folder and socket. The CN
+  updater reserves privileged requests for the installed Store and its
+  registered copies. See native/mgu-store-guard/README.md for recovery.
 - **Internet.** An app that needs the internet says `"mguInternet": true`
   in its `package.json` (a source package: `"internet": true` in
   `mgu-app.json`). The app gets internet while mgu-uplink is installed
