@@ -617,8 +617,10 @@ function testReleaseGate() {
         gateProblem(Object.assign({}, c, { version: '0.6.9' }), status({}), src) === null);
     check('release gate: an app is gated too',
         /missing/.test(gateProblem({ id: 'robertn_store', kind: 'app', version: '0.9.15' }, null, src)));
+    check('release gate: the updater and the deploy tool are gated', ['mgu-updater', 'mgu-deploy'].every((id) =>
+        /missing/.test(gateProblem({ id, kind: 'tool', version: '0.8.7' }, null, src))));
     check('release gate: a component outside the gate needs no status',
-        gateProblem({ id: 'mgu-updater', version: '0.8.7' }, null, src) === null);
+        gateProblem({ id: 'mgu-uplink', version: '0.7.21' }, null, src) === null);
 }
 
 /* A git repository with tools a (1.0.0, with a CHANGELOG) and b (2.0.0,
