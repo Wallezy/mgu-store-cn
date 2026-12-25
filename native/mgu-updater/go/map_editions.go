@@ -218,7 +218,7 @@ func (u *updater) requestMap(key, release string) any {
 	} else if len(mapFeeds[key]) == 0 || release != mapRelease(m.entries(key)) {
 		return "map catalog changed, select again"
 	}
-	for _, queued := range append(append([]O{}, u.queue...), u.busy) {
+	for _, queued := range append(append(u.batch.requests(), u.queue...), u.busy) {
 		if queued != nil && mapMember(queueUnit(queued)) {
 			return "a map change is already in progress"
 		}
@@ -268,7 +268,18 @@ func (u *updater) downloadMap(rt *runtime, entry O, dir string) error {
 	size, _ := num(a, "size")
 	assign(u.busy, O{"phase": "download", "progress": 0, "total": size})
 	u.changed()
-	g, err := u.artifact(rt, entry, entry, artOpts{to: func(int64) (string, error) { return file, nil }})
+	// Each entry is a validated, content-addressed package in the same
+	// foreground transaction. Keep all files together until map-switch.
+	progress := func(bytes int64, _ any) {
+		u.locked(func() {
+			u.busy["progress"] = bytes
+			u.progressed()
+		})
+	}
+	opts := artOpts{work: work{kind: turnWork}, to: func(int64) (string, error) { return file, nil }}
+	var g *got
+	var err error
+	u.unlocked(func() { g, err = rt.reader.artifact(entry, progress, opts) })
 	if err != nil {
 		return err
 	}
@@ -361,7 +372,6 @@ func (u *updater) recoverMapSwitch() {
 }
 
 func (u *updater) switchMap(item O) {
-	u.busy["mapEdition"] = item["mapEdition"]
 	err := u.mapTransaction(item)
 	if err != nil {
 		u.recoverMapSwitch()

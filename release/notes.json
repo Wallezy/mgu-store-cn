@@ -148,6 +148,14 @@
   ],
   "mgu-updater": [
     {
+      "version": "0.8.98",
+      "changes": [
+        "支持预取、并行构建和批量安装，仪表地图按所选套件独立切换。"
+      ],
+      "upstreamVersion": "0.8.97",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.97",
       "changes": [
         "改善低空间下的应用恢复和商店授权，保留国内来源和更新渠道。"
@@ -296,6 +304,14 @@
     }
   ],
   "mgu-deploy": [
+    {
+      "version": "0.8.54",
+      "changes": [
+        "支持批量安装、逐项恢复和断电后的启动恢复。"
+      ],
+      "upstreamVersion": "0.8.53",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.52",
       "changes": [
@@ -446,6 +462,14 @@
   ],
   "mgu-render": [
     {
+      "version": "0.8.6",
+      "changes": [
+        "改善 iDrive 7 空视频层遮挡和通知背景显示。"
+      ],
+      "upstreamVersion": "0.8.5",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.4",
       "changes": [
         "应用目录重复时优先使用车机当前注册的安装位置。"
@@ -581,6 +605,14 @@
   ],
   "mgu-uplink": [
     {
+      "version": "0.7.35",
+      "changes": [
+        "等待车载无线网络就绪，减少对 CarPlay 和 Android Auto 启动的干扰。"
+      ],
+      "upstreamVersion": "0.7.34",
+      "cnRevision": 1
+    },
+    {
       "version": "0.7.34",
       "changes": [
         "优化 NXP 车机唤醒时的无线连接启动顺序。"
@@ -675,6 +707,14 @@
   ],
   "app-privacy": [
     {
+      "version": "1.8.3",
+      "changes": [
+        "支持 iDrive 7 在下次启动时应用设置。"
+      ],
+      "upstreamVersion": "1.8.2",
+      "cnRevision": 1
+    },
+    {
       "version": "1.8.2",
       "changes": [
         "同步应用身份与注册管理更新。"
@@ -744,11 +784,29 @@
   ],
   "mgu-store-guard": [
     {
+      "version": "1.0.2",
+      "changes": [
+        "更新国内版部署工具和更新器的恢复包。"
+      ],
+      "upstreamVersion": "1.0.0",
+      "cnRevision": 2
+    },
+    {
       "version": "1.0.1",
       "changes": [
         "随商店安装，启动时检查国内版更新器与部署工具，按需恢复。"
       ],
       "upstreamVersion": "1.0.0",
+      "cnRevision": 1
+    }
+  ],
+  "mgu-python": [
+    {
+      "version": "1.0.5",
+      "changes": [
+        "预编译 Python 标准库，缩短车端应用构建时间。"
+      ],
+      "upstreamVersion": "1.0.4",
       "cnRevision": 1
     }
   ]

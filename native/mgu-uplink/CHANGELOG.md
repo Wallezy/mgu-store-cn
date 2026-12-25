@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.35
+
+- 等待车载无线网络就绪，减少对 CarPlay 和 Android Auto 启动的干扰。
+
 ## 0.7.34
 
 - 优化 NXP 车机唤醒时的无线连接启动顺序，减少与无线 CarPlay 和 Android Auto 的冲突。

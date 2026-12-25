@@ -13,7 +13,7 @@
  *   bin/python3                          the interpreter, its loader set to
  *                                        the unit's /lib/ld-linux-x86-64.so.2
  *                                        (the unit has no /lib64)
- *   lib/python312.zip                    the standard library's .py files,
+ *   lib/python312.zip                    the standard library's .py and .pyc files,
  *                                        without the GUI, test, packaging and
  *                                        IDE parts (Python imports from it)
  *   lib/python3.12/lib-dynload/.empty    the folder Python looks for its
@@ -26,8 +26,8 @@
  *                                        python/licenses/ the install_only one
  *                                        lacks) and of certifi
  * The downloads are kept in build/download/ and reused while their sha256
- * matches. Node 10 or newer, the system's tar (with zstd); no other
- * dependency.
+ * matches. Node 10 or newer, the system's tar (with zstd) and, outside
+ * x86-64 Linux, Python 3.12 for compiling bytecode.
  */
 const fs = require('fs');
 const path = require('path');
@@ -45,6 +45,7 @@ const url = (name) => `https://github.com/astral-sh/python-build-standalone/rele
 const STDLIB = 'python3.12';
 const ZIP = 'python312.zip';
 const LOADER = '/lib/ld-linux-x86-64.so.2';
+const ZIP_ON_UNIT = `/var/opt/mgu-python/current/lib/${ZIP}`;
 
 /* Left out of the zip: the standard library's top-level entries a build
  * script has no use for (GUI, IDE, tests, pip, 2to3, docs), and every test
@@ -240,6 +241,32 @@ function stdlibFiles(dir) {
     return out;
 }
 
+/* The Python that compiles the .pyc: the downloaded release's own (in py), so
+ * every x86-64 Linux machine writes the same bytes; where that cannot run, a
+ * Python 3.12 of the machine's ($PY312, else uv's, else python3.12 on PATH),
+ * whose bytecode the unit runs as well but whose bytes can differ. */
+function compilerPython(py) {
+    if (process.platform === 'linux' && process.arch === 'x64') {
+        return path.join(py, 'bin', STDLIB);
+    }
+    const cands = [process.env.PY312];
+    try {
+        cands.push(cp.execFileSync('uv', ['python', 'find', '3.12'], { encoding: 'utf8' }).trim());
+    } catch (e) { /* no uv */ }
+    cands.push(STDLIB);
+    const found = cands.filter(Boolean).find((c) => {
+        try {
+            return cp.execFileSync(c, ['-c', 'import sys; print(sys.version_info[:2] == (3, 12))'], { encoding: 'utf8' }).trim() === 'True';
+        } catch (e) {
+            return false;
+        }
+    });
+    if (!found) {
+        throw new Error('a Python 3.12 is needed to compile the standard library (set PY312)');
+    }
+    return found;
+}
+
 function main() {
     return Promise.all([download(NAME, SHA256), download(FULL, FULL_SHA256)]).then(([tgz, full]) => {
         const stage = path.join(BUILD, 'stage');
@@ -257,8 +284,16 @@ function main() {
         mkdirp(path.join(OUT, 'bin'));
         fs.writeFileSync(path.join(OUT, 'bin', 'python3'), setLoader(fs.readFileSync(path.join(py, 'bin', STDLIB)), LOADER), { mode: 0o755 });
         const files = stdlibFiles(lib);
+        /* A .pyc beside each .py, where zipimport looks for it: without them the
+         * unit compiles every module it imports at each start. Unchecked hash:
+         * the zip's fixed times match no source. The names in tracebacks are the
+         * modules' paths on the unit. */
+        cp.execFileSync(compilerPython(py), ['-I', '-m', 'compileall', '-q', '-b', '--invalidation-mode', 'unchecked-hash',
+            '-s', lib, '-p', ZIP_ON_UNIT].concat(files.map((f) => path.join(lib, f))), { stdio: ['ignore', 'ignore', 'inherit'] });
+        const entries = files.reduce((all, f) => all.concat([f, `${f}c`]), [])
+            .map((name) => ({ name, data: fs.readFileSync(path.join(lib, name)) }));
         mkdirp(path.join(OUT, 'lib'));
-        fs.writeFileSync(path.join(OUT, 'lib', ZIP), zip(files.map((name) => ({ name, data: fs.readFileSync(path.join(lib, name)) }))));
+        fs.writeFileSync(path.join(OUT, 'lib', ZIP), zip(entries));
         mkdirp(path.join(OUT, 'lib', STDLIB, 'lib-dynload'));
         fs.writeFileSync(path.join(OUT, 'lib', STDLIB, 'lib-dynload', '.empty'), '');
         const certifi = `lib/${STDLIB}/site-packages/pip/_vendor/certifi`;

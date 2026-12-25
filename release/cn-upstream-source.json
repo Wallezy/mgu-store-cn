@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "robertnisipeanu/mgu-store",
-  "commit": "5b367ff8b33caca82a00715eb9af537aa19e228d",
+  "commit": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
   "scope": "Reviewed published component updates with CN compatibility adaptations",
   "components": {
     "robertn_store": {
@@ -10,28 +10,28 @@
       "cnRevision": 1
     },
     "mgu-updater": {
-      "version": "0.8.97",
-      "upstreamVersion": "0.8.96",
+      "version": "0.8.98",
+      "upstreamVersion": "0.8.97",
       "cnRevision": 1
     },
     "mgu-deploy": {
-      "version": "0.8.52",
-      "upstreamVersion": "0.8.51",
+      "version": "0.8.54",
+      "upstreamVersion": "0.8.53",
       "cnRevision": 1
     },
     "mgu-render": {
-      "version": "0.8.4",
-      "upstreamVersion": "0.8.3",
+      "version": "0.8.6",
+      "upstreamVersion": "0.8.5",
       "cnRevision": 1
     },
     "mgu-uplink": {
-      "version": "0.7.34",
-      "upstreamVersion": "0.7.33",
+      "version": "0.7.35",
+      "upstreamVersion": "0.7.34",
       "cnRevision": 1
     },
     "app-privacy": {
-      "version": "1.8.2",
-      "upstreamVersion": "1.8.1",
+      "version": "1.8.3",
+      "upstreamVersion": "1.8.2",
       "cnRevision": 1
     },
     "mgu-store-fonts": {
@@ -40,20 +40,26 @@
       "cnRevision": 1
     },
     "mgu-store-guard": {
-      "version": "1.0.1",
+      "version": "1.0.2",
       "upstreamVersion": "1.0.0",
+      "cnRevision": 2
+    },
+    "mgu-python": {
+      "version": "1.0.5",
+      "upstreamVersion": "1.0.4",
       "cnRevision": 1
     }
   },
   "pathSources": {
     "apps/robertn_store": "5b367ff8b33caca82a00715eb9af537aa19e228d",
-    "native/mgu-updater": "5b367ff8b33caca82a00715eb9af537aa19e228d",
-    "deploy": "5b367ff8b33caca82a00715eb9af537aa19e228d",
-    "native/app-privacy": "9dec538f529984af26528ca26baef6ccb17a4952",
-    "native/mgu-render": "5b367ff8b33caca82a00715eb9af537aa19e228d",
-    "native/mgu-uplink": "5b367ff8b33caca82a00715eb9af537aa19e228d",
+    "native/mgu-updater": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
+    "deploy": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
+    "native/app-privacy": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
+    "native/mgu-render": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
+    "native/mgu-uplink": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
     "native/mgu-store-fonts": "d99520096a8e2ab02632476fe232bac28c520d50",
-    "native/mgu-store-guard": "5b367ff8b33caca82a00715eb9af537aa19e228d"
+    "native/mgu-store-guard": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff",
+    "native/mgu-python": "23fb7c28fb5717b02326ab0ed5beb3bf633917ff"
   },
   "excluded": [
     "external-statistics",

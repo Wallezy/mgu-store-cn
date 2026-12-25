@@ -869,6 +869,7 @@ func (u *updater) handover() {
 		}
 	}()
 	u.log("handing over to the new version")
+	u.stopAhead()
 	// the Store's secret written before the new version writes its own
 	u.unlocked(func() { waitTimeout(&u.secretWrites, 10*time.Second) })
 	if len(u.queue) > 0 {
@@ -982,7 +983,7 @@ func (u *updater) commitTrial(trial string) {
 				u.tokens.removeLegacy(u.log)
 			}
 			// The inherited queue can run before the first status refresh.
-			u.unit, u.recorder = unitOf(deploy), str(deploy, "recorder")
+			u.unit, u.recorder, u.canBatch = unitOf(deploy), str(deploy, "recorder"), canBatch(deploy)
 			u.busy = nil
 			u.changed()
 			u.takeQueue()
@@ -1011,6 +1012,9 @@ func (u *updater) run() error {
 	// run can make its own: the clean-up below runs alongside its first check
 	downloads := u.fetcher.leftovers()
 	builds := leftBuilds(u.conf, []string{u.scratch.dir()})
+	if len(builds) > 0 {
+		killBuilds(u.conf)
+	}
 	if err := u.serve(); err != nil {
 		return err
 	}

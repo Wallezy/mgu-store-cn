@@ -168,3 +168,31 @@ func TestMapCatalogBoundaries(t *testing.T) {
 		t.Fatal("incomplete variants")
 	}
 }
+
+func TestMapSwitchIsAPrefetchAndBatchBoundary(t *testing.T) {
+	for _, edition := range []string{"official", "cards", "cockpit", "remove"} {
+		u, _, _ := mapFixture(t)
+		request := O{"op": "install", "id": mapApp, "source": "idrive-apps", "mapEdition": edition}
+		u.queue = []O{{"op": "install", "id": "first"}, request, {"op": "install", "id": "after"}}
+		if order := u.upcoming(); len(order) != 1 || order[0]["id"] != "first" {
+			t.Fatalf("%s: queued switch included in batch: %v", edition, order)
+		}
+		u.queue = u.queue[2:]
+		u.beginTurn(request)
+		if order := u.upcoming(); len(order) != 0 {
+			t.Fatalf("%s: prefetch during switch: %v", edition, order)
+		}
+		u.endTurn()
+		if order := u.upcoming(); len(order) != 1 || order[0]["id"] != "after" {
+			t.Fatalf("%s: next item lost: %v", edition, order)
+		}
+	}
+}
+
+func TestMapSwitchWaitsForBatchedMember(t *testing.T) {
+	u, _, _ := mapFixture(t)
+	u.batch = &batch{items: []*batchItem{{item: O{"id": mapRenderer, "op": "install"}}}}
+	if why := u.requestMap("cards", mapRelease(u.maps().entries("cards"))); why != "a map change is already in progress" {
+		t.Fatalf("map choice during batch: %v", why)
+	}
+}
