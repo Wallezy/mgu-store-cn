@@ -607,7 +607,7 @@
     {
       "version": "0.7.35",
       "changes": [
-        "等待车载无线网络就绪，减少对 CarPlay 和 Android Auto 启动的干扰。"
+        "等待车载无线网络就绪，减少无线投屏启动时的干扰。"
       ],
       "upstreamVersion": "0.7.34",
       "cnRevision": 1
