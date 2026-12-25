@@ -47,7 +47,7 @@ def package_path(item):
     return "packages/" + a["sha256"] + "/" + a["name"]
 
 
-def inspect_package(file, item):
+def inspect_package(file, item, *, catalog_omits_requires=False):
     a = item["artifact"]
     P.verified(file, a["sha256"])
     if file.stat().st_size != a["size"]:
@@ -64,7 +64,10 @@ def inspect_package(file, item):
         pkg = json.loads(meta["mgu-app.json" if item["kind"] == "app" else "component.json"])
         if pkg.get("id") != item["id"] or pkg.get("version") != item["version"]:
             raise ValueError("Wrong map package identity")
-        # Release builds may carry requirements only in the catalog.
+        # FullView can publish its dependencies in the verified package alone.
+        # A supplied catalog value, even an explicit {}, must agree with it.
+        if catalog_omits_requires and item["id"] == "cockpit-fullview":
+            item["requires"] = pkg.get("requires", {})
         if item["kind"] == "tool" and "requires" in pkg and pkg["requires"] != item["requires"]:
             raise ValueError("Map tool requirements differ from its catalog: " + item["id"])
 
@@ -84,7 +87,9 @@ def validate_feed(key, feed):
                 or not P.SHA.fullmatch(a["sha256"]) or type(a["size"]) is not int
                 or not 0 < a["size"] <= 64 << 20 or a["url"] != package_path(item)
                 or not isinstance(item["requires"], dict)
-                or any(not P.VERSION.fullmatch(v) for v in item["requires"].values())):
+                or any(dep not in (*IDS[key], *COMMON, "mgu-deploy") or dep == identity
+                       or not isinstance(v, str) or not P.VERSION.fullmatch(v)
+                       for dep, v in item["requires"].items())):
             raise ValueError("Invalid map package: " + identity)
 
 
@@ -98,12 +103,21 @@ def check_transition(before, after):
     if not after:
         raise ValueError("Missing map editions on a managed channel")
     for key, old in before.items():
+        previous = {c["id"]: c for c in old["components"]}
         new = {c["id"]: c for c in after[key]["components"]}
         for c in old["components"]:
             current = new[c["id"]]
             if tuple(map(int, current["version"].split("."))) < tuple(map(int, c["version"].split("."))):
                 raise ValueError(f"{key} downgrade: {c['id']}")
             if current["version"] == c["version"] and current != c:
+                # Cockpit+ pins the map control's catalog requirement to the
+                # service shipped in each set, even when the app is identical.
+                if key == "cockpit" and c["id"] == MAP and old["tag"] != after[key]["tag"]:
+                    service = "waze-on-cluster"
+                    old_pin = {service: previous[service]["version"]}
+                    new_pin = {service: new[service]["version"]}
+                    if c["requires"] == old_pin and current == dict(c, requires=new_pin):
+                        continue
                 raise ValueError(f"{key} replaced release: {c['id']}")
 
 
@@ -214,11 +228,14 @@ def read_feed(cache, key, previous):
         commit = doc["commit"]
     feed = {"repository": repo, "commit": commit, "tag": tag, "catalog_sha256": sha, "components": []}
     urls = {}
+    missing_requires = set()
     for identity in IDS[key]:
         matches = [c for c in doc["components"] if c["id"] == identity]
         if len(matches) != 1 or "ID7" not in matches[0]["mguHmi"]:
             raise ValueError("Missing or ambiguous ID7 artifact: " + identity)
         entry = matches[0]
+        if "requires" not in entry:
+            missing_requires.add(identity)
         art = entry["artifact"]
         item = {"id": identity, "kind": entry["kind"], "version": entry["version"],
                 "requires": entry.get("requires", {}),
@@ -235,21 +252,24 @@ def read_feed(cache, key, previous):
         urls[identity] = art["url"]
         feed["components"].append(item)
     validate_feed(key, feed)
-    if previous:
-        check_transition({key: previous}, {key: feed})
-        if previous["tag"] == tag and key != "official" and (
-                previous["commit"] != commit or previous["catalog_sha256"] != sha):
-            raise ValueError("A published release tag changed")
+    if previous and previous["tag"] == tag and key != "official" and (
+            previous["commit"] != commit or previous["catalog_sha256"] != sha):
+        raise ValueError("A published release tag changed")
     for item in feed["components"]:
         path = cache / package_path(item)
+        omitted = item["id"] in missing_requires
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache) as d:
                 tmp = Path(d) / "download"
                 download(urls[item["id"]], tmp, item["artifact"]["size"])
-                inspect_package(tmp, item)
+                inspect_package(tmp, item, catalog_omits_requires=omitted)
                 tmp.replace(path)
-        inspect_package(path, item)
+        else:
+            inspect_package(path, item, catalog_omits_requires=omitted)
+    validate_feed(key, feed)
+    if previous:
+        check_transition({key: previous}, {key: feed})
     feed["source_sha256"] = source_archive(cache, key, commit)
     if previous and previous["commit"] == commit and previous["source_sha256"] != feed["source_sha256"]:
         raise ValueError("Same commit has a different source archive")

@@ -103,6 +103,46 @@ class MapEditionsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unmet dependency"):
             maps.validate(self.feeds, self.cache, self.fixture.catalogs)
 
+    def test_cockpit_control_tracks_only_the_bundled_service(self):
+        service = "waze-on-cluster"
+        self.feeds["cockpit"]["components"][2]["requires"] = {service: "1.0.0"}
+        updated = copy.deepcopy(self.feeds)
+        cockpit = updated["cockpit"]
+        cockpit["tag"] = "v1.1.0"
+        cockpit["components"][1]["version"] = "1.1.0"
+        control = cockpit["components"][2]
+        control["requires"] = {service: "1.1.0"}
+        maps.check_transition(self.feeds, updated)
+        for changes in ({"requires": {}}, {"requires": {service: "1.0.1"}},
+                        {"requires": {service: "1.1.0", "cluster-render": "1.0.0"}},
+                        {"build": "other"}, {"artifact": dict(control["artifact"], sha256="0" * 64)}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "replaced release"):
+                invalid = copy.deepcopy(updated)
+                invalid["cockpit"]["components"][2].update(changes)
+                maps.check_transition(self.feeds, invalid)
+        cockpit["tag"] = self.feeds["cockpit"]["tag"]
+        with self.assertRaisesRegex(ValueError, "replaced release"):
+            maps.check_transition(self.feeds, updated)
+
+    def test_fullview_uses_verified_requirements_only_when_missing(self):
+        feed = self.feeds["cockpit"]
+        item = feed["components"][3]
+        path = self.cache / maps.package_path(item)
+        requires = {"mgu-deploy": "0.7.0", "waze-on-cluster": "0.1.0"}
+        spec = dict(id=item["id"], version=item["version"], requires=requires)
+        fixtures.write_tar(path, {"component.json": json.dumps(spec).encode()})
+        item["artifact"].update(size=path.stat().st_size, sha256=prepare.digest(path))
+        item["artifact"]["url"] = maps.package_path(item)
+        with self.assertRaisesRegex(ValueError, "requirements differ"):
+            maps.inspect_package(path, item)
+        maps.inspect_package(path, item, catalog_omits_requires=True)
+        self.assertEqual(item["requires"], requires)
+        maps.validate_feed("cockpit", feed)
+        maps.inspect_package(path, item)
+        item["requires"]["unknown"] = "0.1.0"
+        with self.assertRaisesRegex(ValueError, "Invalid map package"):
+            maps.validate_feed("cockpit", feed)
+
     def test_only_the_named_cockpit_entry_can_use_the_npm_layout(self):
         package = self.cache / maps.package_path(self.feeds["cockpit"]["components"][-1])
         with self.assertRaisesRegex(ValueError, "Refusing bundled SDK"):
