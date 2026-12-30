@@ -6,13 +6,10 @@
  * The daemon draws each app's frames with OpenGL ES at display rate in one of two placements:
  *   layer  the app's own wayland surface on its own ivi layer above the HMI (Winston, wayland-0);
  *   embed  inside the app's HMI page: the HMI's embedded compositor (wayland-1) shows our surface in
- *          the page template's box (js/hmi_template.js); frames are drawn offscreen and read back.
- * When the compositor has taken a frame, the app gets a TICK and sends the next one - so the app
- * renders exactly as fast as the screen shows. Apps (any uid but root) show only while the HMI has
- * their screen in front (the foreground gate, gate.c). Touch on apps' claimed areas is routed to
- * them (touch.c); the iDrive controller can be held back from the HMI for an app (GRAB, when the
- * HMI's controller gate is loaded). A video's frames come from a file another program writes (VIDEO): each new
- * frame draws the app's last frame again.
+ *          the page template's box (js/hmi_template.js). See embed.c and render_embed for frame pacing.
+ * See in_front for foreground rules. touch.c routes touches in claimed areas to the app. GRAB lets
+ * the app hold back controller input from the HMI when its controller gate is loaded. Each new video
+ * frame in the player's file (VIDEO) redraws the app's last frame.
  *
  * Apps connect to its own socket (socket_path). The community renderers' socket (shared_path) is a link to it
  * while no other renderer is installed (share.c): their apps then draw here, unchanged. display-bridge's socket
@@ -96,9 +93,6 @@
 #define DEAF_US 10000000ull
 #define CCU_INPUT_US 300000ull
 #define OAP_DIR "/var/opt/public/oap"
-#ifndef GL_BGRA_EXT
-#define GL_BGRA_EXT 0x80E1
-#endif
 
 static struct cfg cfg;
 static uint64_t now_us(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000; }
@@ -636,7 +630,7 @@ static void embed_update(void) {
     for (int i = 0; i < MAX_CLIENTS; i++) {
         client *c = clients[i];
         if (!c || c->mode != MODE_EMBED || !c->visible || !c->frame_words || !in_front(c) || c->stale) continue;
-        if (c != embed_owner && !pools_may_take_screen(&c->g)) continue;
+        if (c != embed_owner && c->g.dropped) continue;
         if (!pages[c->layout].on) continue;                 /* its page's template is not loaded in this HMI run */
         if (!best || c->show_seq > best->show_seq) best = c;
     }
@@ -1006,7 +1000,7 @@ static void render_embed(void) {
         stats(c, now_us() - t0);
     }
     if (embed_can_commit()) {
-        embed_gl_resolve();
+        if (embed_gl_resolve() < 0) { embed_discard(); c->dirty = 1; return; }
         embed_commit();
         c->tr_committed = c->tr_drawn;
         if (trace_on()) trace(now_us(), "commit", c->app, c->tr_committed);
@@ -1198,11 +1192,19 @@ void touch_finger(int slot, int phase, int id, int x, int y) {
     c->tr_touches++;
 }
 
-/* the HMI was touched: layer apps that claim close (an embed app's page is the HMI's to leave) */
-void touch_outside(void) {
+static int close_on_hmi_touch(const client *c, int x, int y) {
+    if (!c->nclaim || c->mode != MODE_LAYER || c->dialect == DIALECT_DBR || c->overlay) return 0;
+    /* The gate distinguishes a temperature adjustment from opening Climate Control for native apps.
+     * A legacy layer can stay up when the gate reports no app. */
+    if (idrive8() && x >= 0 && x < screen_w && y >= ID8_CLIMATE_Y && y < screen_h)
+        return c->dialect != DIALECT_NATIVE || !gate_applies(c);
+    return 1;
+}
+
+void touch_outside(int x, int y) {
     for (int i = 0; i < MAX_CLIENTS; i++) {
         client *c = clients[i];
-        if (!c || !c->nclaim || c->mode != MODE_LAYER || c->dialect == DIALECT_DBR || c->overlay || !shown(c)) continue;
+        if (!c || !close_on_hmi_touch(c, x, y) || !shown(c)) continue;
         c->visible = 0;
         apply_visibility(c);
         send_msg(c, EI_CLOSED, NULL, 0);
@@ -1357,7 +1359,7 @@ static void make_current_any(client *c) {
 
 static void app_area(int r[4]) {
     if (cfg.app_area[2]) { memcpy(r, cfg.app_area, 4 * sizeof *r); return; }
-    if (screen_w == 2880 && screen_h == 960) { r[0] = 0; r[1] = 76; r[2] = 2880; r[3] = 764; }
+    if (idrive8()) touch_auto_area(screen_w, screen_h, r);
     else { r[0] = 108; r[1] = 82; r[2] = 1790; r[3] = 638; }
 }
 
@@ -1820,11 +1822,8 @@ static int dbr_frame(client *c, uint32_t seq, int n, int rects[][4], const uint8
     answered(c);
     c->dirty = 1;
     if (!c->frame_words) {                               /* a layer's picture: black, the pixmap over img */
-        const float *g = c->dbr.img;
-        uint32_t w[9] = { OP_CLEAR, 0x000000ffu, OP_IMAGE };
-        float r0 = 0;
-        memcpy(&w[3], &g[0], 4); memcpy(&w[4], &g[1], 4); memcpy(&w[5], &g[2], 4); memcpy(&w[6], &g[3], 4);
-        memcpy(&w[7], &r0, 4); w[8] = DBR_PIXMAP;
+        uint32_t w[9] = { OP_CLEAR, 0x000000ffu, OP_IMAGE, [8] = DBR_PIXMAP };
+        memcpy(&w[3], c->dbr.img, sizeof c->dbr.img);
         c->frame = malloc(sizeof w);
         if (!c->frame) return dbr_fail(c, DBR_ERR_DISPLAY, "out of memory");
         memcpy(c->frame, w, sizeof w);
@@ -1889,6 +1888,23 @@ static void record(client *c, uint32_t type, const uint8_t *msg, uint32_t len) {
     if (c->rec) fwrite(msg, 1, 8 + (size_t)len, c->rec);
 }
 
+static int handle_words(client *c, uint32_t type, const uint8_t *msg, uint32_t len) {
+    record(c, type, msg, len);
+    /* A preceding byte payload can leave the word views unaligned. */
+    const uint8_t *pl = msg + 8;
+    uint8_t *tmp = NULL;
+    if ((uintptr_t)pl & 3) {
+        tmp = malloc(len + 4);
+        if (!tmp) return -1;
+        memcpy(tmp, pl, len);
+        pl = tmp;
+    }
+    int rc = handle(c, type, pl, len);
+    free(tmp);
+    if (rc < 0) log_warn("%s: bad message %u (len %u)", c->app, type, len);
+    return rc;
+}
+
 static void in_trim(client *c, uint64_t t) {
     if (c->inlen || c->incap <= IN_KEEP || t < c->last_msg + IN_IDLE_US) return;
     uint8_t *n = realloc(c->in, IN_KEEP);
@@ -1915,35 +1931,20 @@ static int client_read(client *c) {
         c->dialect = DIALECT_DBR;
         snprintf(c->app, sizeof c->app, "display-bridge app (uid %u)", c->uid);
     }
-    size_t off = 0;
-    if (c->dialect == DIALECT_DBR) {
-        while (c->inlen - off >= DBR_HEADER) {
-            unsigned type; uint32_t len, seq;
-            if (dbr_header(c->in + off, &type, &len, &seq) < 0) { log_warn("%s: bad message", c->app); return -1; }
-            if (len > MAX_MSG) return -1;
-            if (c->inlen - off - DBR_HEADER < len) {
-                if (c->incap < len + DBR_HEADER) {
-                    size_t ncap = len + DBR_HEADER + 65536;
-                    uint8_t *n = realloc(c->in, ncap);
-                    if (!n) return -1;
-                    c->in = n; c->incap = ncap;
-                }
-                break;
-            }
-            c->started = 1;
-            if (dbr_handle(c, type, seq, c->in + off + DBR_HEADER, len) < 0) return -1;
-            off += DBR_HEADER + len;
+    int dbr = c->dialect == DIALECT_DBR;
+    size_t header = dbr ? DBR_HEADER : 8, off = 0;
+    while (c->inlen - off >= header) {
+        const uint8_t *msg = c->in + off;
+        uint32_t type, len, seq;
+        if (dbr) {
+            if (dbr_header(msg, &type, &len, &seq) < 0) { log_warn("%s: bad message", c->app); return -1; }
+        } else {
+            memcpy(&type, msg, 4); memcpy(&len, msg + 4, 4);
         }
-        if (off) { memmove(c->in, c->in + off, c->inlen - off); c->inlen -= off; }
-        return 0;
-    }
-    while (c->inlen - off >= 8) {
-        uint32_t type, len;
-        memcpy(&type, c->in + off, 4); memcpy(&len, c->in + off + 4, 4);
         if (len > MAX_MSG) return -1;
-        if (c->inlen - off - 8 < len) {
-            if (c->incap < len + 8) {
-                size_t ncap = len + 8 + 65536;
+        if (c->inlen - off < header + len) {
+            if (c->incap < header + len) {
+                size_t ncap = header + len + 65536;
                 uint8_t *n = realloc(c->in, ncap);
                 if (!n) return -1;
                 c->in = n; c->incap = ncap;
@@ -1951,20 +1952,9 @@ static int client_read(client *c) {
             break;
         }
         c->started = 1;
-        record(c, type, c->in + off, len);
-        /* payload must be 4-byte aligned for the word views: copy if it is not */
-        const uint8_t *pl = c->in + off + 8;
-        uint8_t *tmp = NULL;
-        if (((uintptr_t)pl & 3) != 0) {
-            tmp = malloc(len + 4);
-            if (!tmp) return -1;
-            memcpy(tmp, pl, len);
-            pl = tmp;
-        }
-        int rc = handle(c, type, pl, len);
-        free(tmp);
-        if (rc < 0) { log_warn("%s: bad message %u (len %u)", c->app, type, len); return -1; }
-        off += 8 + len;
+        int rc = dbr ? dbr_handle(c, type, seq, msg + header, len) : handle_words(c, type, msg, len);
+        if (rc < 0) return -1;
+        off += header + len;
     }
     if (off) { memmove(c->in, c->in + off, c->inlen - off); c->inlen -= off; }
     return 0;
@@ -2023,6 +2013,7 @@ static int replay(const char *in, const char *out, const char *raw, uint32_t uid
         if (!pl) { free(buf); return 1; }
         memcpy(pl, buf + off + 8, len);
         if (type == M_FRAME) {
+            if (!c.placed) { log_error("frame before PLACE"); free(pl); free(buf); return 1; }
             if (!fbo) {
                 glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, c.w, c.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
@@ -2039,7 +2030,16 @@ static int replay(const char *in, const char *out, const char *raw, uint32_t uid
                 glReadPixels(0, 0, c.w, c.h, GL_RGBA, GL_UNSIGNED_BYTE, rpx);
                 for (int y = c.h - 1; y >= 0; y--) fwrite(rpx + (size_t)y * c.w * 4, 1, (size_t)c.w * 4, rf);
             }
-        } else if (handle(&c, type, pl, len) < 0) { log_error("bad message %u", type); free(pl); free(buf); return 1; }
+        } else {
+            int w = c.w, h = c.h;
+            if (handle(&c, type, pl, len) < 0) { log_error("bad message %u", type); free(pl); free(buf); return 1; }
+            /* The framebuffer, raw rows and final PAM share the first frame's dimensions. */
+            if (frames && (c.w != w || c.h != h)) {
+                log_error("replay size changed after first frame");
+                if (rf) fclose(rf);
+                free(rpx); free(pl); free(buf); return 1;
+            }
+        }
         free(pl);
         off += 8 + len;
     }
@@ -2301,13 +2301,13 @@ int main(int argc, char **argv) {
         wl_display_flush(dpy);
         struct pollfd pf[6 + MAX_CLIENTS];
         int np = 0, map[6 + MAX_CLIENTS];
-        pf[np].fd = wl_display_get_fd(dpy); pf[np].events = POLLIN; map[np++] = -1;
+        pf[np].fd = wl_display_get_fd(dpy); pf[np].events = POLLIN; np++;
         /* until embed has settled (at most its setup time), apps wait: READY must say whether it is offered */
-        pf[np].fd = embed_settling(tnow) ? -1 : listen_fd; pf[np].events = POLLIN; map[np++] = -2;
-        pf[np].fd = touch_on ? touch_fd() : -1; pf[np].events = POLLIN; map[np++] = -3;   /* fd -1: poll skips it */
-        pf[np].fd = gate_fd(); pf[np].events = POLLIN; map[np++] = -4;
-        pf[np].fd = ccu_fd; pf[np].events = POLLIN; map[np++] = -5;
-        embed_prepare(&pf[np]); map[np++] = -6;
+        pf[np].fd = embed_settling(tnow) ? -1 : listen_fd; pf[np].events = POLLIN; np++;
+        pf[np].fd = touch_on ? touch_fd() : -1; pf[np].events = POLLIN; np++;   /* fd -1: poll skips it */
+        pf[np].fd = gate_fd(); pf[np].events = POLLIN; np++;
+        pf[np].fd = ccu_fd; pf[np].events = POLLIN; np++;
+        embed_prepare(&pf[np]); np++;
         int has_clients = 0;
         for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i]) {
             has_clients = 1;
@@ -2335,6 +2335,7 @@ int main(int argc, char **argv) {
             else if (cfg.embed && embed_connecting()) SOONER(now + 1000000ull);
             #undef SOONER
         }
+        if (touch_on && touch_guarded() && (wait_ms < 0 || wait_ms > 250)) wait_ms = 250;
         if (touch_on && touch_busy() && (wait_ms < 0 || wait_ms > 20)) wait_ms = 20;   /* nft's answer, seen within 20 ms */
         for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i]) {   /* in time for a capped app's waiting frame */
             uint64_t us = cap_wait(clients[i], tnow), t = clients[i]->tick_at;

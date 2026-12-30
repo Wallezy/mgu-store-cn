@@ -78,7 +78,7 @@ const BIND = { wl_shm: 1, wl_drm: 2, zwp_linux_dmabuf_v1: 3 };
 
 function fourcc(code) {
     code = code >>> 0;
-    if (SHM_NAMES[code] !== undefined && code < 2) return SHM_NAMES[code];
+    if (code < 2) return SHM_NAMES[code];
     let s = '';
     for (let i = 0; i < 4; i++) {
         const c = (code >>> (8 * i)) & 0xff;
@@ -111,14 +111,13 @@ function message(id, opcode, args) {
     return Buffer.concat([head, body]);
 }
 
-/* Reads the arguments of one event: 'u' u32, 'i' i32, 's' string. */
+/* Reads the arguments of one event: 'u' u32, 's' string. */
 function decode(buf, sig) {
     const out = [];
     let off = 0;
     for (let i = 0; i < sig.length; i++) {
         if (off + 4 > buf.length) throw new Error('short message');
         if (sig[i] === 'u') { out.push(buf.readUInt32LE(off)); off += 4; }
-        else if (sig[i] === 'i') { out.push(buf.readInt32LE(off)); off += 4; }
         else if (sig[i] === 's') {
             const len = buf.readUInt32LE(off);
             off += 4;
@@ -225,7 +224,7 @@ function probeDisplay(display, timeoutMs) {
         };
         sock.on('connect', () => {
             const reg = newId('wl_registry');
-            sock.write(Buffer.concat([message(1, 1, [encU32(reg)])]));
+            sock.write(message(1, 1, [encU32(reg)]));
             sync();
         });
         sock.on('data', (d) => {
@@ -310,12 +309,14 @@ function storePids() {
         return m !== null && Number(m[1]) === uid;
     });
 }
-/* utime + stime in clock ticks, from /proc/.../stat (fields after the ')' of comm). */
+/* utime, stime and starttime (fields 14, 15 and 22). A PID or TID can be reused between samples. */
 function ticks(file) {
     const s = read(file);
     if (s === null) return null;
     const f = s.slice(s.lastIndexOf(')') + 2).split(' ');
-    return Number(f[11]) + Number(f[12]);
+    const total = Number(f[11]) + Number(f[12]);
+    if (!Number.isFinite(total) || !/^\d+$/.test(f[19])) return null;
+    return { ticks: total, start: f[19] };
 }
 function systemTicks() {
     const s = read('/proc/stat');
@@ -335,21 +336,13 @@ const FREQ_FILES = ['gt_cur_freq_mhz', 'gt_act_freq_mhz', 'gt_min_freq_mhz', 'gt
     'gt_boost_freq_mhz', 'gt_RP0_freq_mhz', 'gt_RP1_freq_mhz', 'gt_RPn_freq_mhz'];
 const GL_LIB = /(_dri\.so|libEGL|libGLES|libgbm|libdrm|libwayland|libGL\.|libmali|libIMG|libva|i965|iris)/;
 
-function groups() {
-    const g = {};
-    (read('/etc/group') || '').split('\n').forEach((l) => {
+function namesById(file) {
+    const names = {};
+    (read(file) || '').split('\n').forEach((l) => {
         const f = l.split(':');
-        if (f.length >= 3) g[f[2]] = f[0];
+        if (f.length >= 3) names[f[2]] = f[0];
     });
-    return g;
-}
-function passwd() {
-    const u = {};
-    (read('/etc/passwd') || '').split('\n').forEach((l) => {
-        const f = l.split(':');
-        if (f.length >= 3) u[f[2]] = f[0];
-    });
-    return u;
+    return names;
 }
 
 function cmdGpu() {
@@ -395,7 +388,7 @@ function cmdGpu() {
         });
         res.processes.push({ name: p.name, pid: pid, libraries: libs.sort(), driFds: dri });
     }));
-    const gr = groups(), pw = passwd();
+    const gr = namesById('/etc/group'), pw = namesById('/etc/passwd');
     ls('/dev/dri').sort().forEach((n) => {
         try {
             const s = fs.lstatSync('/dev/dri/' + n);
@@ -445,7 +438,7 @@ function threadTicks(pid) {
     const out = {};
     ls('/proc/' + pid + '/task').forEach((tid) => {
         const t = ticks('/proc/' + pid + '/task/' + tid + '/stat');
-        if (t !== null) out[tid] = { ticks: t, name: comm(pid, tid) || '?' };
+        if (t !== null) out[tid] = { ticks: t.ticks, start: t.start, name: comm(pid, tid) || '?' };
     });
     return out;
 }
@@ -477,12 +470,11 @@ function cpuMhz(ncpu) {
 function cmdCpu(seconds, gpuFreq) {
     const ncpu = cpuCount();
     const card = gpuFreq ? freqCard() : null;
-    const groupsNow = () => ({
+    const found = {
         'mgu-render': byComm('mgu-render'),
         HmiMain3D: byComm('HmiMain3D'),
         store: storePids()
-    });
-    const found = groupsNow();
+    };
     const policy = cpuPolicy(), cpuf = cpuMhz(ncpu) !== null;
     const res = { seconds: seconds, cpus: ncpu, clkTck: CLK_TCK, pids: found, gpuFreqFile: card ? card + '/gt_act_freq_mhz' : null, cpuPolicy: policy, samples: [], summary: {} };
     const head = 'pids: ' + Object.keys(found).map((k) => k + ' ' + (found[k].length ? found[k].join(',') : '-')).join(', ') +
@@ -490,14 +482,19 @@ function cmdCpu(seconds, gpuFreq) {
     console.log('== cpu, ' + seconds + ' s\n' + head);
     if (gpuFreq && !card) console.log('gpu frequency: no gt_act_freq_mhz found');
     console.log('cpu clock: ' + (policy || 'no cpufreq'));
+    const starts = {};
     const snap = () => {
         const s = { t: process.hrtime(), sys: systemTicks(), groups: {}, threads: {} };
         Object.keys(found).forEach((k) => {
-            s.groups[k] = found[k].reduce((a, p) => {
+            let total = 0, complete = found[k].length > 0;
+            found[k].forEach((p) => {
                 const t = ticks('/proc/' + p + '/stat');
-                return t === null ? a : a + t;
-            }, 0);
-            if (k !== 'store') found[k].forEach((p) => { s.threads[k + ':' + p] = threadTicks(p); });
+                if (t && starts[p] === undefined) starts[p] = t.start;
+                if (!t || t.start !== starts[p]) { complete = false; return; }
+                total += t.ticks;
+                if (k !== 'store') s.threads[k + ':' + p] = threadTicks(p);
+            });
+            s.groups[k] = complete ? total : null;
         });
         return s;
     };
@@ -514,12 +511,13 @@ function cmdCpu(seconds, gpuFreq) {
                 row.system = dTot > 0 ? Math.round(1000 * (1 - dIdle / dTot)) / 10 : null;
             }
             cols.forEach((k) => {
-                row.groups[k] = found[k].length ? Math.round(1000 * (cur.groups[k] - prev.groups[k]) / CLK_TCK / dt) / 10 : null;
+                const a = cur.groups[k], b = prev.groups[k];
+                row.groups[k] = a !== null && b !== null && a >= b ? Math.round(1000 * (a - b) / CLK_TCK / dt) / 10 : null;
             });
             Object.keys(cur.threads).forEach((key) => {
                 const a = cur.threads[key], b = prev.threads[key] || {};
                 Object.keys(a).forEach((tid) => {
-                    if (!b[tid]) return;
+                    if (!b[tid] || a[tid].start !== b[tid].start || a[tid].ticks < b[tid].ticks) return;
                     row.threads[key + ':' + tid] = { name: a[tid].name, pct: Math.round(1000 * (a[tid].ticks - b[tid].ticks) / CLK_TCK / dt) / 10 };
                 });
             });

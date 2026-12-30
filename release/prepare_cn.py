@@ -327,7 +327,7 @@ def prepare(store_dir, apps_dir, store_source, apps_source, bootstrap_dir, valid
             copy_file(bootstrap_dir / name, stage / "bootstrap" / name)
         (stage / "NOTICE.txt").write_text(
             "Wallezy CN distribution; corresponding sources and licenses accompany each catalog.\n"
-            "Package/icon bytes are retained; CN catalogs change transport URLs and add a distribution marker.\n"
+            "Primary package/icon bytes are retained. Revised map tools record the upstream version and SHA-256 in mapEditions.\n"
             "The manifest records the release channel and supplied validation attestation; publication is verified separately.\n"
             "Publication requires independent exact-commit checks, public HTTPS/hash/cache verification and migration/recovery tests.\n",
             encoding="utf-8")

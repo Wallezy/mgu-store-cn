@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -209,12 +210,8 @@ func closeRead(c interface{ Close() error }) { _ = c.Close() }
 
 func parseJSON(b []byte) (any, error) {
 	var v any
-	d := json.NewDecoder(bytes.NewReader(b))
-	if err := d.Decode(&v); err != nil {
+	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
-	}
-	if d.More() {
-		return nil, errors.New("trailing data")
 	}
 	return v, nil
 }
@@ -374,15 +371,10 @@ func readSmall(file string, max int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s: not a small file", file)
 	}
 	buf := make([]byte, st.Size())
-	n := 0
-	for n < len(buf) {
-		k, err := f.ReadAt(buf[n:], int64(n))
-		n += k
-		if err != nil || k == 0 {
-			break
-		}
+	if _, err := io.ReadFull(f, buf); err != nil {
+		return nil, err
 	}
-	return buf[:n], nil
+	return buf, nil
 }
 
 func readAppJSON(file string) (any, error) {
@@ -440,7 +432,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func sortedKeys(o O) []string {
+func sortedKeys[T any](o map[string]T) []string {
 	keys := make([]string, 0, len(o))
 	for k := range o {
 		keys = append(keys, k)
@@ -472,8 +464,6 @@ func lastLine(s string) string {
 	}
 	return s
 }
-
-func errorsAs(err error, target any) bool { return errors.As(err, target) }
 
 // fileMs: a file time in ms as Node's fs.Stats gives it (Date of the time
 // plus half a ms), so stamps match the ones Node's tools wrote and read.

@@ -15,14 +15,17 @@ static size_t flen;
 static void put32(uint32_t v) { file[flen++] = v >> 24; file[flen++] = v >> 16; file[flen++] = v >> 8; file[flen++] = v; }
 static void chunk(const char *type, const uint8_t *d, size_t n) {
     put32((uint32_t)n);
+    size_t start = flen;
     memcpy(file + flen, type, 4); flen += 4;
     if (n) memcpy(file + flen, d, n);
     flen += n;
-    put32((uint32_t)crc32(crc32(0, (const Bytef *)type, 4), d, (uInt)n));
+    put32((uint32_t)crc32(0, file + start, (uInt)(4 + n)));
 }
 
-/* a PNG of w x h, colour type, depth, rows (unfiltered, stride bytes each) filtered with filter (0..4, 5: row y gets
-   y % 5), the zlib stream cut into idats pieces */
+enum { CYCLE_FILTERS = -1 };
+
+/* a PNG of w x h, colour type, depth, rows (unfiltered, stride bytes each) filtered with filter
+   (CYCLE_FILTERS: row y gets y % 5), the zlib stream cut into idats pieces */
 static void make(int w, int h, int type, int depth, const uint8_t *rows, size_t stride, int filter,
                  const uint8_t *plte, size_t plte_n, const uint8_t *trns, size_t trns_n, int idats, int interlace) {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
@@ -40,7 +43,7 @@ static void make(int w, int h, int type, int depth, const uint8_t *rows, size_t 
     uint8_t *raw = malloc(rawn);
     for (int y = 0; y < h; y++) {
         const uint8_t *cur = rows + y * stride, *prev = y ? rows + (y - 1) * stride : NULL;
-        int ft = filter == 5 ? y % 5 : filter;
+        int ft = filter == CYCLE_FILTERS ? y % 5 : filter;
         uint8_t *o = raw + y * (stride + 1);
         o[0] = (uint8_t)ft;
         for (size_t i = 0; i < stride; i++) {
@@ -68,12 +71,12 @@ static void make(int w, int h, int type, int depth, const uint8_t *rows, size_t 
     free(raw); free(z);
 }
 
-static uint8_t pm(int c, int a) { return a == 255 ? (uint8_t)c : a ? (uint8_t)((c * a + 127) / 255) : 0; }
+static uint8_t pm(int c, int a) { return (uint8_t)((c * a + 127) / 255); }
 
 /* decodes file and compares it with want (straight RGBA, w x h) premultiplied */
-static void same(const char *what, int w, int h, const uint8_t *want) {
+static void same_fit(const char *what, int max, int w, int h, const uint8_t *want) {
     uint8_t *px; int ow, oh; char err[160];
-    if (unpack_png(file, flen, 1024, &px, &ow, &oh, err, sizeof err) < 0) { CHECK(0, "%s: %s", what, err); return; }
+    if (unpack_png(file, flen, max, &px, &ow, &oh, err, sizeof err) < 0) { CHECK(0, "%s: %s", what, err); return; }
     CHECK(ow == w && oh == h, "%s: %dx%d", what, ow, oh);
     for (int i = 0; i < w * h && ow == w && oh == h; i++) {
         const uint8_t *s = want + i * 4, *g = px + i * 4;
@@ -81,6 +84,10 @@ static void same(const char *what, int w, int h, const uint8_t *want) {
         if (memcmp(e, g, 4)) { CHECK(0, "%s: pixel %d is %d %d %d %d, not %d %d %d %d", what, i, g[0], g[1], g[2], g[3], e[0], e[1], e[2], e[3]); break; }
     }
     unpack_free(px, (size_t)ow * oh * 4);
+}
+
+static void same(const char *what, int w, int h, const uint8_t *want) {
+    same_fit(what, 1024, w, h, want);
 }
 
 static void refused(const char *what, const char *why) {
@@ -97,28 +104,29 @@ int main(void) {
     for (int i = 0; i < W * H * 4; i++) rgba[i] = (uint8_t)rand();
     for (int i = 0; i < W * H; i++) if (i % 7 == 0) rgba[i * 4 + 3] = 0; else if (i % 5 == 0) rgba[i * 4 + 3] = 255;
 
-    for (int f = 0; f <= 5; f++) {                       /* RGBA, each filter and all of them */
+    for (int f = 0; f < 5; f++) {
         char what[32]; snprintf(what, sizeof what, "rgba filter %d", f);
         make(W, H, 6, 8, rgba, W * 4, f, NULL, 0, NULL, 0, f + 1, 0);
         same(what, W, H, rgba);
     }
+    make(W, H, 6, 8, rgba, W * 4, CYCLE_FILTERS, NULL, 0, NULL, 0, 6, 0);
+    same("rgba cycling filters", W, H, rgba);
     for (int i = 0; i < W * H; i++) { memcpy(rows + i * 3, rgba + i * 4, 3); memcpy(want + i * 4, rgba + i * 4, 3); want[i * 4 + 3] = 255; }
     uint8_t trns_rgb[6] = { 0, rows[0], 0, rows[1], 0, rows[2] };   /* the first pixel's colour is see-through */
     for (int i = 0; i < W * H; i++) if (!memcmp(rows + i * 3, rows, 3)) want[i * 4 + 3] = 0;
-    make(W, H, 2, 8, rows, W * 3, 5, NULL, 0, trns_rgb, 6, 3, 0);
+    make(W, H, 2, 8, rows, W * 3, CYCLE_FILTERS, NULL, 0, trns_rgb, 6, 3, 0);
     same("rgb + tRNS", W, H, want);
     for (int i = 0; i < W * H; i++) { rows[i * 2] = rgba[i * 4]; rows[i * 2 + 1] = rgba[i * 4 + 3]; }
     for (int i = 0; i < W * H; i++) { want[i * 4] = want[i * 4 + 1] = want[i * 4 + 2] = rows[i * 2]; want[i * 4 + 3] = rows[i * 2 + 1]; }
-    make(W, H, 4, 8, rows, W * 2, 5, NULL, 0, NULL, 0, 1, 0);
+    make(W, H, 4, 8, rows, W * 2, CYCLE_FILTERS, NULL, 0, NULL, 0, 1, 0);
     same("grey + alpha", W, H, want);
     uint8_t trns_g[2] = { 0, rgba[0] };
     for (int i = 0; i < W * H; i++) { rows[i] = rgba[i * 4]; memset(want + i * 4, rows[i], 3); want[i * 4 + 3] = rows[i] == rgba[0] ? 0 : 255; }
-    make(W, H, 0, 8, rows, W, 5, NULL, 0, trns_g, 2, 1, 0);
+    make(W, H, 0, 8, rows, W, CYCLE_FILTERS, NULL, 0, trns_g, 2, 1, 0);
     same("grey + tRNS", W, H, want);
 
-    uint8_t plte[256 * 3], trns[200];
+    uint8_t plte[256 * 3], trns[] = { 255, 254, 253 };
     for (int i = 0; i < 256 * 3; i++) plte[i] = (uint8_t)(i * 7 + 3);
-    for (int i = 0; i < 200; i++) trns[i] = (uint8_t)(255 - i);
     for (int depth = 1; depth <= 8; depth *= 2) {        /* palette at 1, 2, 4, 8 bits, packed rows */
         size_t stride = ((size_t)W * depth + 7) / 8;
         int n = 1 << depth;
@@ -133,7 +141,7 @@ int main(void) {
             }
         }
         char what[32]; snprintf(what, sizeof what, "palette %d bit", depth);
-        make(W, H, 3, depth, rows, stride, 5, plte, (size_t)n * 3, trns, 3, 2, 0);
+        make(W, H, 3, depth, rows, stride, CYCLE_FILTERS, plte, (size_t)n * 3, trns, n < 3 ? n : 3, 2, 0);
         same(what, W, H, want);
     }
 
@@ -141,19 +149,16 @@ int main(void) {
     uint8_t q[4 * 2 * 4] = { 255, 0, 0, 255,  0, 0, 255, 0,    10, 10, 10, 255,  20, 20, 20, 255,
                               0, 255, 0, 255,  0, 0, 255, 0,    30, 30, 30, 255,  40, 40, 40, 255 };
     make(4, 2, 6, 8, q, 16, 0, NULL, 0, NULL, 0, 1, 0);
-    uint8_t *px; int ow, oh; char err[160];
-    CHECK(unpack_png(file, flen, 2, &px, &ow, &oh, err, sizeof err) == 0 && ow == 2 && oh == 1, "fit: %s", err);
-    if (ow == 2 && oh == 1) {
-        uint8_t e[8] = { 64, 64, 0, 128,  25, 25, 25, 255 };   /* red and green, half each, at 50 %, premultiplied */
-        CHECK(!memcmp(px, e, 8), "fit: %d %d %d %d  %d %d %d %d", px[0], px[1], px[2], px[3], px[4], px[5], px[6], px[7]);
-        unpack_free(px, 8);
-    }
+    uint8_t e[8] = { 128, 128, 0, 128,  25, 25, 25, 255 };   /* red and green, half each, at 50 % */
+    same_fit("fit", 2, 2, 1, e);
     static uint8_t blank[140 * 100 * 4];
     make(140, 100, 6, 8, blank, 140 * 4, 0, NULL, 0, NULL, 0, 1, 0);
-    CHECK(unpack_png(file, flen, 128, &px, &ow, &oh, err, sizeof err) == 0 && ow == 128 && oh == 91, "fit 140x100 to 128: %dx%d", ow, oh);
-    unpack_free(px, (size_t)ow * oh * 4);
-    int sw = 0, sh = 0;
-    CHECK(unpack_png(file, flen, 128, NULL, &sw, &sh, err, sizeof err) == 0 && sw == 128 && sh == 91, "size only: %dx%d", sw, sh);
+    same_fit("fit 140x100 to 128", 128, 128, 91, blank);
+    int sw = 0, sh = 0; char err[160] = "";
+    if (unpack_png(file, flen, 128, NULL, &sw, &sh, err, sizeof err) < 0)
+        CHECK(0, "size only: %s", err);
+    else
+        CHECK(sw == 128 && sh == 91, "size only: %dx%d", sw, sh);
 
     /* refused */
     make(W, H, 6, 8, rgba, W * 4, 0, NULL, 0, NULL, 0, 1, 0);
@@ -165,27 +170,17 @@ int main(void) {
     refused("no IEND", "missing");
     make(W, H, 6, 8, rgba, W * 4, 0, NULL, 0, NULL, 0, 1, 1);
     refused("interlaced", "interlaced");
-    make(W, H, 6, 16, rgba, W * 8, 0, NULL, 0, NULL, 0, 1, 0);
+    make(W, H, 6, 16, blank, W * 8, 0, NULL, 0, NULL, 0, 1, 0);
     refused("16 bit", "colour type");
     make(1025, 1, 0, 8, rgba, 1025, 0, NULL, 0, NULL, 0, 1, 0);
     refused("too wide", "a side");
     make(W, H, 6, 8, rgba, W * 4, 0, NULL, 0, NULL, 0, 1, 0);
     file[20 + 3] = H - 1;                                /* the header promises a row less than the data has */
     refused("more data than the header", "not the size");
-    make(W, H, 6, 8, rgba, W * 4, 0, NULL, 0, NULL, 0, 1, 0);
     file[20 + 3] = H + 1;
     refused("less data than the header", "not the size");
-    {                                                    /* filter type 5 */
-        uint8_t raw[1 + 4] = { 5, 0, 0, 0, 0 };
-        static uint8_t z[64];
-        uLongf zn = sizeof z;
-        compress2(z, &zn, raw, sizeof raw, 9);
-        static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
-        memcpy(file, sig, 8); flen = 8;
-        uint8_t ihdr[13] = { 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0 };
-        chunk("IHDR", ihdr, 13); chunk("IDAT", z, zn); chunk("IEND", NULL, 0);
-        refused("filter 5", "filter");
-    }
+    make(1, 1, 6, 8, blank, 4, 5, NULL, 0, NULL, 0, 1, 0);
+    refused("filter 5", "filter");
     for (int i = 0; i < W * H; i++) rows[i] = 9;
     make(W, H, 3, 8, rows, W, 0, plte, 9 * 3, NULL, 0, 1, 0);   /* colour 9 of a palette of 9 */
     refused("colour outside the palette", "palette");

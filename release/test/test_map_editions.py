@@ -3,8 +3,11 @@
 import copy
 import json
 from pathlib import Path
+import shutil
 import sys
+import tarfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import map_editions as maps
@@ -142,6 +145,72 @@ class MapEditionsTest(unittest.TestCase):
         item["requires"]["unknown"] = "0.1.0"
         with self.assertRaisesRegex(ValueError, "Invalid map package"):
             maps.validate_feed("cockpit", feed)
+
+    def fullview(self, version, font):
+        name = f"{maps.FULLVIEW}@{version}.tgz"
+        file = self.fixture.root / name
+        meta = dict(id=maps.FULLVIEW, kind="tool", version=version, requires={"cluster-render": "1.0.0"})
+        fixtures.write_tar(file, {"component.json": json.dumps(meta).encode(), "files/bmw_font.js": font})
+        item = dict(meta, artifact=dict(name=name, size=file.stat().st_size, sha256=prepare.digest(file)))
+        item["artifact"]["url"] = maps.package_path(item)
+        prepare.copy_file(file, self.cache / maps.package_path(item))
+        return item
+
+    def test_reviewed_fullview_gets_a_reproducible_install_version(self):
+        previous = self.feeds["cockpit"]
+        previous["components"][3] = self.fullview("1.2.24", b"old font")
+        upstream = self.fullview("1.2.24", b"reviewed font")
+        release = dict(tag_name="v0.10.10", draft=False, prerelease=False, assets=[])
+        base = f"https://github.com/{maps.REPOS['cockpit']}/releases/download/v0.10.10/"
+        entries = copy.deepcopy(previous["components"])
+        entries[3] = copy.deepcopy(upstream)
+        del entries[3]["requires"]
+        for item in entries:
+            item["mguHmi"] = ["ID7"]
+            art = item["artifact"]
+            art["url"] = base + art["name"]
+            release["assets"].append(dict(name=art["name"], digest="sha256:" + art["sha256"]))
+        catalog = self.fixture.root / "upstream.json"
+        prepare.write_json(catalog, {"components": entries})
+        release["assets"].append(dict(name="catalog.json", digest="sha256:" + prepare.digest(catalog)))
+
+        def sync(prior):
+            with mock.patch.object(maps, "fetch_json", side_effect=[release, {"sha": previous["commit"]}]), \
+                    mock.patch.object(maps, "download", side_effect=lambda url, file, limit: shutil.copyfile(catalog, file)):
+                return maps.read_feed(self.cache, "cockpit", prior)
+
+        with self.assertRaisesRegex(ValueError, "replaced release: cockpit-fullview"):
+            sync(previous)
+        with mock.patch.object(maps, "FULLVIEW_FONT_SHA256", upstream["artifact"]["sha256"]):
+            feed = sync(previous)
+            revised = feed["components"][3]
+            self.assertEqual(revised["version"], "1.2.25")
+            self.assertEqual(revised["upstreamVersion"], "1.2.24")
+            self.assertEqual(revised["upstreamSha256"], upstream["artifact"]["sha256"])
+            self.assertEqual(revised["requires"], upstream["requires"])
+            self.assertEqual(sync(None), feed)
+            self.assertEqual(sync(feed), feed)
+            maps.check_transition(self.feeds, dict(self.feeds, cockpit=feed))
+            maps.validate(dict(self.feeds, cockpit=feed), self.cache, self.fixture.catalogs)
+            with tarfile.open(self.cache / maps.package_path(revised)) as archive:
+                self.assertEqual(json.load(archive.extractfile("component.json"))["version"], "1.2.25")
+                self.assertEqual(archive.extractfile("files/bmw_font.js").read(), b"reviewed font")
+            prepare.verified(self.cache / maps.package_path(upstream), revised["upstreamSha256"])
+            other = self.fullview("1.2.24", b"unreviewed")
+            with self.assertRaisesRegex(ValueError, "replaced release"):
+                maps.revise_fullview(self.cache, other, feed)
+
+    def test_fullview_returns_to_original_packages_after_an_upstream_version_gap(self):
+        previous = self.fullview("1.2.24", b"reviewed")
+        with mock.patch.object(maps, "FULLVIEW_FONT_SHA256", previous["artifact"]["sha256"]):
+            maps.revise_fullview(self.cache, previous, None)
+        current = self.fullview("1.2.25", b"next")
+        maps.revise_fullview(self.cache, current, {"components": [previous]})
+        self.assertEqual((current["upstreamVersion"], current["version"]), ("1.2.25", "1.2.26"))
+        untouched = self.fullview("1.2.27", b"original")
+        expected = copy.deepcopy(untouched)
+        maps.revise_fullview(self.cache, untouched, {"components": [current]})
+        self.assertEqual(untouched, expected)
 
     def test_only_the_named_cockpit_entry_can_use_the_npm_layout(self):
         package = self.cache / maps.package_path(self.feeds["cockpit"]["components"][-1])

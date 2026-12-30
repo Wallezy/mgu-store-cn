@@ -1,10 +1,9 @@
 /* Glyph atlas pages shared by app clients, on Mesa EGL. */
-#include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gfx.h"
+#include "test_egl.h"
 #include "proto.h"
 
 static int fails;
@@ -27,15 +26,7 @@ static int red(int x) { const uint8_t *p = px + (8 * 16 + x) * 4; return p[0] > 
 static int green(int x) { const uint8_t *p = px + (8 * 16 + x) * 4; return p[1] > 245 && p[0] < 10; }
 
 int main(void) {
-    EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    EGLint ca[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE }, n;
-    EGLint xa[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE }, pa[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE };
-    EGLConfig cfg;
-    if (!eglInitialize(d, NULL, NULL) || !eglChooseConfig(d, ca, &cfg, 1, &n) || n < 1) return 1;
-    eglBindAPI(EGL_OPENGL_ES_API);
-    EGLContext ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa);
-    EGLSurface pb = eglCreatePbufferSurface(d, cfg, pa);
-    if (!eglMakeCurrent(d, pb, pb, ctx) || gfx_init() < 0) return 1;
+    setup_egl(16, 0);
 
     uint8_t *opaque = malloc(1024 * 4096), *holed = malloc(1024 * 4096), clear[512] = {0};
     memset(opaque, 255, 1024 * 4096);
@@ -95,10 +86,19 @@ int main(void) {
         good &= !gfx_ramp(&tmp, 1, 1, &bcol);
         gfx_client_free(&tmp);
     }
-    uint32_t rcmd[] = { OP_RAMPRECT, fp(0), fp(0), fp(16), fp(16), fp(0), 1, fp(0), fp(16) };
+    uint32_t rcmd[] = { OP_CLEAR, GREEN, OP_RAMPRECT, fp(0), fp(0), fp(16), fp(16), fp(0), 1, fp(0), fp(16) };
     draw(&rlive, rcmd, sizeof rcmd / sizeof *rcmd);
     CHECK(good && red(8), "ramp rows are reclaimed without overwriting live clients");
+    good = !gfx_ramp(&rlive, 1, 0, NULL);
+    draw(&rlive, rcmd, sizeof rcmd / sizeof *rcmd);
+    CHECK(good && red(8), "an empty update preserves the existing ramp");
     gfx_client_free(&rlive);
+
+    gfx_client empty = {0};
+    good = !gfx_ramp(&empty, 1, 0, NULL);
+    draw(&empty, rcmd, sizeof rcmd / sizeof *rcmd);
+    CHECK(good && green(8) && !empty.nramp, "an empty ramp takes no row and draws no former client's colour");
+    gfx_client_free(&empty);
 
     /* a freed slot's replacement keeps its 1-texel separator row clear of an atlas below it */
     gfx_client ga = {0}, gb = {0}, gc = {0};

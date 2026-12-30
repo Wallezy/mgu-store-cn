@@ -22,9 +22,14 @@ const tok = (o) => Object.assign({ id: '3f9a01c2', kind: 'github', label: 'someo
     rejected: false, usedBy: ['mgu-store', 'idrive7-apps'] }, o);
 const web = (o) => Object.assign({ enabled: true, error: null, urls: ['http://172.16.222.97:8470/'] }, o);
 const TOKEN_URL = 'http://172.16.222.97:8470/#t=0123abcd';
-const address = (w, file) => JSON.stringify(phoneAddress(w, file));
 const parsed = (text) => JSON.stringify(parseSource(text));
 const cases = [
+    [rowState(row({ status: 'available', installed: null, pendingReboot: true }), null), 'Restart pending'],
+    [rowAction(row({ status: 'available', installed: null, pendingReboot: true, uninstallable: true }), null), null],
+    [rowState(row({ pendingReboot: true }), null), 'Restart pending'],
+    [rowAction(row({ pendingReboot: true }), null), null],
+    [rowAction(row({ pendingReboot: true, uninstallable: true }), null), 'remove'],
+    [rowAction(row({ pendingReboot: true, error: 'x' }), null), 'install'],
     [JSON.stringify(parseSource('owner/repo', false)), 'null'],
     [JSON.stringify(parseSource('https://github.com/owner/repo', false)), 'null'],
     [JSON.stringify(parseSource('https://raw.githubusercontent.com/owner/repo/main/catalog.json', false)), 'null'],
@@ -71,12 +76,12 @@ const cases = [
     [parsed('https://raw.githubusercontent.com/owner/repo/main/catalog.json'),
         '{"type":"https","url":"https://raw.githubusercontent.com/owner/repo/main/catalog.json"}'],
     // host/path without https://: a host name first, which no GitHub owner is
-    [parsed('example.org/k7q2m9'), '{"type":"https","url":"https://example.org/k7q2m9"}'],
-    [parsed(' apps.example.org:8443/c.json '), '{"type":"https","url":"https://apps.example.org:8443/c.json"}'],
-    [parsed('example.org/'), '{"type":"https","url":"https://example.org/"}'],
-    [parsed('example.org'), 'null'],
-    [parsed('www.github.com/owner/repo'), '{"type":"github","repo":"owner/repo"}'],
-    [parsed('github.com/owner'), 'null'],
+    [parseSource('example.org/k7q2m9'), { type: 'https', url: 'https://example.org/k7q2m9' }],
+    [parseSource(' apps.example.org:8443/c.json '), { type: 'https', url: 'https://apps.example.org:8443/c.json' }],
+    [parseSource('example.org/'), { type: 'https', url: 'https://example.org/' }],
+    [parseSource('example.org'), null],
+    [parseSource('www.github.com/owner/repo'), { type: 'github', repo: 'owner/repo' }],
+    [parseSource('github.com/owner'), null],
     // a refused Remove: the updater's keptBy names the component that needs it, shown with its title in the rows
     [neededBy('Waze on cluster needs cluster-render'), 'Waze on cluster'],
     [neededBy('Waze on cluster needs a renderer: remove it first, or install another renderer'), 'Waze on cluster'],
@@ -117,20 +122,20 @@ const cases = [
     [groupState([row({ blocked: 'doom is already installed from o/r' })], null), ''],
     [statusLine(st({ components: [row({ blocked: 'doom is already installed from o/r' })] }), true, true), 'Up to date, checked 14:02'],
     // a row's source: its author; the whole owner/repo where another row has the same title and author from another source
-    [JSON.stringify([{ id: 'mgu-store', label: 'robertnisipeanu/mgu-store' }, { id: 'i7', label: 'cauliflowermossgrape/idrive7-apps' },
+    [[{ id: 'mgu-store', label: 'robertnisipeanu/mgu-store' }, { id: 'i7', label: 'cauliflowermossgrape/idrive7-apps' },
         { id: 'x', type: 'https', label: 'https://apps.example.org/index.json' }, { id: 'usb:S/b', type: 'usb', usb: true, label: 'STICK' },
-        { id: 'y' }].map(sourceAuthor)), '["robertnisipeanu","cauliflowermossgrape","apps.example.org","STICK","y"]'],
-    [JSON.stringify(withSources([row({ source: 'a' }), row({ source: 'b' }), row({ id: 'x', title: 'X', source: 'a' }), row({ id: 'n', title: 'N' })],
-        [{ id: 'a', label: 'o/apps' }, { id: 'b', type: 'usb', usb: true, label: 'S' }]).map((r) => r.title)), '["DOOM (o)","DOOM (S)","X (o)","N"]'],
-    [JSON.stringify(withSources([row({ source: 'a' }), row({ source: 'b' }), row({ source: 'c' }), row({ id: 'x', title: 'X', source: 'a' })],
-        [{ id: 'a', label: 'one/apps' }, { id: 'b', label: 'one/more-apps' }, { id: 'c', label: 'two/apps' }]).map((r) => r.title)),
-        '["DOOM (one/apps)","DOOM (one/more-apps)","DOOM (two)","X (one)"]'],
+        { id: 'y' }].map(sourceAuthor), ['robertnisipeanu', 'cauliflowermossgrape', 'apps.example.org', 'STICK', 'y']],
+    [withSources([row({ source: 'a' }), row({ source: 'b' }), row({ id: 'x', title: 'X', source: 'a' }), row({ id: 'n', title: 'N' })],
+        [{ id: 'a', label: 'o/apps' }, { id: 'b', type: 'usb', usb: true, label: 'S' }]).map((r) => r.title), ['DOOM (o)', 'DOOM (S)', 'X (o)', 'N']],
+    [withSources([row({ source: 'a' }), row({ source: 'b' }), row({ source: 'c' }), row({ id: 'x', title: 'X', source: 'a' })],
+        [{ id: 'a', label: 'one/apps' }, { id: 'b', label: 'one/more-apps' }, { id: 'c', label: 'two/apps' }]).map((r) => r.title),
+        ['DOOM (one/apps)', 'DOOM (one/more-apps)', 'DOOM (two)', 'X (one)']],
     (() => {
         const rows = [row({ source: 'a' }), row({ source: 'b' }), row({ id: 'q', title: 'Quake', source: 'b' })];
         const sources = [{ id: 'a', label: 'robertnisipeanu/mgu-store' }, { id: 'b', label: 'robertnisipeanu/idrive-apps' }];
         // the same author's two DOOMs on one screen: owner/repo; on a screen with one of them: the author
-        return [JSON.stringify([rows.map(sourceNames(rows, sources)), sourceNames(rows.slice(1), sources)(rows[1])]),
-            JSON.stringify([['robertnisipeanu/mgu-store', 'robertnisipeanu/idrive-apps', 'robertnisipeanu'], 'robertnisipeanu'])];
+        return [[rows.map(sourceNames(rows, sources)), sourceNames(rows.slice(1), sources)(rows[1])],
+            [['robertnisipeanu/mgu-store', 'robertnisipeanu/idrive-apps', 'robertnisipeanu'], 'robertnisipeanu']];
     })(),
     // two sticks' DOOM keep their sticks' labels; a row of no known source has none
     [sourceNames([row({ source: 's1' }), row({ source: 's2' })], [{ id: 's1', usb: true, label: 'S' }, { id: 's2', usb: true, label: 'S' }])(row({ source: 's1' })), 'S'],
@@ -168,14 +173,12 @@ const cases = [
     [rowAction(row({ status: 'update', needsSetup: 'x', error: 'no connection' }), null), 'install'],
     [rowState(row({ kind: 'tool', status: 'installed', pendingReboot: true }), null), 'Restart pending'],
     [rowState(row({ kind: 'tool', status: 'update', pendingReboot: true }), null), 'Update 1.0.1'],
-    // an app install queued for the next start (iDrive 8): not offered again
-    [rowState(row({ status: 'available', installed: null, pendingReboot: true }), null), 'Restart pending'],
-    [rowAction(row({ status: 'available', installed: null, pendingReboot: true, uninstallable: true }), null), null],
-    [rowState(row({ pendingReboot: true }), null), 'Restart pending'],
-    [rowAction(row({ pendingReboot: true }), null), null],
-    [rowAction(row({ pendingReboot: true, uninstallable: true }), null), 'remove'],
-    [rowAction(row({ pendingReboot: true, error: 'x' }), null), 'install'],
-    [groupState([row({ pendingReboot: true })], null), ''],
+    // a queued update is not offered again
+    [rowState(row({ pendingReboot: true, nextStart: 'install' }), null), 'Restart pending'],
+    [rowAction(row({ pendingReboot: true, nextStart: 'install' }), null), null],
+    [rowAction(row({ pendingReboot: true, nextStart: 'install', uninstallable: true }), null), 'remove'],
+    [rowAction(row({ pendingReboot: true, nextStart: 'install', error: 'x' }), null), 'install'],
+    [groupState([row({ pendingReboot: true, nextStart: 'install' })], null), ''],
     // the updater's nextStart (0.8.2): a queued first install can be removed (dropped), a queued removal not again
     [rowState(row({ status: 'available', installed: null, pendingReboot: true, nextStart: 'install' }), null), 'Restart pending'],
     [rowAction(row({ status: 'available', installed: null, pendingReboot: true, nextStart: 'install', uninstallable: true }), null), 'remove'],
@@ -231,7 +234,6 @@ const cases = [
     [sourceLabel(src({ label: undefined })), 'idrive7-apps'],
     [sourceState(src({})), 'OK'],
     [sourceState(src({ auth: { kind: 'github', token: '3f9a01c2', login: 'someone' } })), 'someone'],
-    [sourceState(src({ status: 'auth-needed', auth: null })), 'Sign in'],
     [sourceState(src({ status: 'checking' })), 'Checking'],
     [sourceState(src({ status: 'error', error: 'HTTP 404' })), 'Error'],
     [sourceState(src({ status: 'auth-needed' })), 'Sign in'],
@@ -243,10 +245,10 @@ const cases = [
     [sourcesState([src({ status: 'error' }), src({ id: 'b', status: 'auth-needed' })]), 'Sign in'],
     [sourcesState([src({}), src({ id: 'b', status: 'checking' })]), ''],
     [sourcesState([]), ''],
-    [JSON.stringify(sourceActions(src({}))), '{"remove":true}'],
-    [JSON.stringify(sourceActions(src({ id: 'mgu-store', builtin: true }))), '{"remove":false}'],
-    [JSON.stringify(sourceActions(src({ type: 'https' }))), '{"remove":true}'],
-    [JSON.stringify(sourceActions(src({ type: 'file', usb: true }))), '{"remove":false}'],
+    [sourceActions(src({})), { remove: true }],
+    [sourceActions(src({ id: 'mgu-store', builtin: true })), { remove: false }],
+    [sourceActions(src({ type: 'https' })), { remove: true }],
+    [sourceActions(src({ type: 'file', usb: true })), { remove: false }],
     [sourceChannel(src({ channel: 'releases' })), 'Releases'],
     [sourceChannel(src({ channel: 'branch:main' })), 'Branch main'],
     [sourceChannel(src({ channel: 'branch:feature/x' })), 'Branch feature/x'],
@@ -286,15 +288,15 @@ const cases = [
     [loginCode(null), ''],
     [phoneState(web({})), 'On'],
     [phoneState(web({ enabled: false })), 'Off'],
-    [address(web({}), `${TOKEN_URL}\n`), JSON.stringify({ qr: TOKEN_URL, text: TOKEN_URL })],
-    [address(web({}), `  ${TOKEN_URL}  \nextra`), JSON.stringify({ qr: TOKEN_URL, text: TOKEN_URL })],
-    [address(web({}), ''), JSON.stringify({ qr: '', text: 'http://172.16.222.97:8470/' })],
-    [address(web({}), undefined), JSON.stringify({ qr: '', text: 'http://172.16.222.97:8470/' })],
-    [address(web({}), 'not a url'), JSON.stringify({ qr: '', text: 'http://172.16.222.97:8470/' })],
-    [address(web({}), 'http://172.16.222.97:8470/#t=a b'), JSON.stringify({ qr: '', text: 'http://172.16.222.97:8470/' })],
-    [address(web({ urls: [] }), ''), JSON.stringify({ qr: '', text: '' })],
-    [address(web({ urls: undefined }), ''), JSON.stringify({ qr: '', text: '' })],
-    [address(web({ enabled: false }), TOKEN_URL), JSON.stringify({ qr: '', text: '' })],
+    [phoneAddress(web({}), `${TOKEN_URL}\n`), { qr: TOKEN_URL, text: TOKEN_URL }],
+    [phoneAddress(web({}), `  ${TOKEN_URL}  \nextra`), { qr: TOKEN_URL, text: TOKEN_URL }],
+    [phoneAddress(web({}), ''), { qr: '', text: 'http://172.16.222.97:8470/' }],
+    [phoneAddress(web({}), undefined), { qr: '', text: 'http://172.16.222.97:8470/' }],
+    [phoneAddress(web({}), 'not a url'), { qr: '', text: 'http://172.16.222.97:8470/' }],
+    [phoneAddress(web({}), 'http://172.16.222.97:8470/#t=a b'), { qr: '', text: 'http://172.16.222.97:8470/' }],
+    [phoneAddress(web({ urls: [] }), ''), { qr: '', text: '' }],
+    [phoneAddress(web({ urls: undefined }), ''), { qr: '', text: '' }],
+    [phoneAddress(web({ enabled: false }), TOKEN_URL), { qr: '', text: '' }],
     [groupState([row({}), row({ id: 'vc', status: 'update' })], null), '2 updates'],
     [groupState([row({}), row({ id: 'vc', status: 'installed' })], null), '1 update'],
     [groupState([row({ status: 'installed' }), row({ id: 'vc', status: 'available' })], null), ''],
@@ -355,11 +357,11 @@ const cases = [
     [probeStatus({ status: 'error', error: 'HTTP 500 from api.github.com' }), 'HTTP 500 from api.github.com'],
     // a proxy address: what the updater takes
     [['http://192.168.8.1:7890', 'socks5://192.168.8.1:7891', 'socks5h://u:p@proxy.lan', 'http://[fd00::1]:3128/', ' http://h:1 ', 'SOCKS5://u:p%40ss@h:1']
-        .map(proxyUrlError).join(','), ',,,,,'],
+        .map(proxyUrlError), [null, null, null, null, null, null]],
     [['', 'https://h:1', 'socks4://h:1', 'h:1', 'http://h:1/x', 'http://h:99999', 'http://h :1', 'http://h:1?x', 'socks5://u:p%zz@h:1']
         .map(proxyUrlError).filter((e) => e === 'Use http://host:port or socks5://host:port').length, 9]
 ];
-cases.forEach(([got, want], i) => assert.strictEqual(got, want, `case ${i}: ${JSON.stringify(got)} != ${JSON.stringify(want)}`));
+cases.forEach(([got, want], i) => assert.deepStrictEqual(got, want, `case ${i}: ${JSON.stringify(got)} != ${JSON.stringify(want)}`));
 
 /* The HMI's clock: the instrument cluster's display time in the head unit's time zone. */
 const NOW = Date.UTC(2026, 10, 7, 23, 22, 40);

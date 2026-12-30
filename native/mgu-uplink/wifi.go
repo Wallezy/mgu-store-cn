@@ -27,6 +27,7 @@ package main
 // (stockUse) is not taken (link "unavailable").
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -200,7 +201,8 @@ type wifiProvider struct {
 	// the band joins use (wifiband.go), with reqMu held
 	bands      map[string]int  // each name's bands in the latest scan
 	dropped    map[string]bool // on every band after a join on 2.4 GHz did not work
-	stuckSince time.Time
+	stuckSince map[string]time.Time
+	saveRetry  time.Time // joined, but enabling or saving networks failed (reqMu)
 	bandScanAt time.Time
 	auto       autoScan // the search for the saved networks on the car's wlan0 (autoscan.go)
 
@@ -515,10 +517,11 @@ func (p *wifiProvider) up(st *wifiStatus) {
 		st.Link = "idle"
 	}
 	if st.Link == "connected" || st.Link == "connecting" {
-		st.SSID = unescape(ws["ssid"])
+		st.SSID = ws["ssid"]
 	}
 	idle := ws["wpa_state"] == "SCANNING" || ws["wpa_state"] == "INACTIVE" || ws["wpa_state"] == "DISCONNECTED"
 	if p.backHeld {
+		p.stuckSince = nil
 		// SelectNetwork leaves the pending join enabled even when saved
 		// networks are paused. Reloading here would start another search.
 		if (idle || st.Link == "connecting") && p.joining != "" {
@@ -547,6 +550,22 @@ func (p *wifiProvider) up(st *wifiStatus) {
 	p.logBand(st)
 }
 
+// A failed save must not tear down the association or let band changes
+// save a partially enabled set of networks. With reqMu held.
+func (p *wifiProvider) finishJoin(now time.Time, st *wifiStatus) bool {
+	if !now.Before(p.saveRetry) {
+		err := p.wpa.joined()
+		if err == nil {
+			return true
+		}
+		logf("wifi: save %q: %v", st.SSID, err)
+		p.saveRetry = now.Add(wifiRetry)
+	}
+	msg := "Could not save Wi-Fi settings."
+	st.Error = &msg
+	return false
+}
+
 func (p *wifiProvider) updateNetworks(st *wifiStatus, ws map[string]string, idle bool) {
 	p.scanOnce()
 	sess := p.session()
@@ -567,12 +586,27 @@ func (p *wifiProvider) updateNetworks(st *wifiStatus, ws map[string]string, idle
 	joining, joinNew, joinedAt, joinLimit, joinAuto := p.joining, p.joinNew, p.joinedAt, p.joinLimit, p.joinAuto
 	p.mu.Unlock()
 	if joining != "" {
+		p.stuckSince = nil
+		connected := st.Link == "connected" && st.SSID == joining
+		saved := connected && p.finishJoin(now, st)
+		// LIST_NETWORKS includes the pending network even before SAVE_CONFIG.
+		if joinNew && !saved {
+			st.Saved = without(st.Saved, joining)
+		}
 		switch {
-		case st.Link == "connected" && st.SSID == joining:
-			if err := p.wpa.joined(); err != nil {
-				logf("wifi: save %q: %v", joining, err)
+		case connected:
+			if saved {
+				logf("wifi: joined %q", joining)
+				joining = ""
 			}
-			logf("wifi: joined %q", joining)
+		case !p.saveRetry.IsZero():
+			if ws["wpa_state"] == "" {
+				return
+			}
+			// The association ended. Don't retry a save for another network.
+			if st.Link != "connected" {
+				p.wpa.reload()
+			}
 			joining = ""
 		case joinLimit && now.Sub(joinedAt) > joinTimeout/2:
 			// not joined on 2.4 GHz: the same network on every band, for a whole joinTimeout
@@ -605,13 +639,10 @@ func (p *wifiProvider) updateNetworks(st *wifiStatus, ws map[string]string, idle
 			if st.Link != "connected" {
 				st.Link, st.SSID = "connecting", joining
 			}
-			if joinNew {
-				st.Saved = without(st.Saved, joining)
-			}
 		}
 		p.mu.Lock()
 		if joining == "" {
-			p.joining = ""
+			p.joining, p.saveRetry = "", time.Time{}
 		}
 		p.mu.Unlock()
 	}
@@ -624,7 +655,7 @@ func (p *wifiProvider) updateNetworks(st *wifiStatus, ws map[string]string, idle
 	// scans off the groups' band.
 	// They go on as usual as soon as neither is so, for a scan request, and
 	// never under a join the owner asked for.
-	if joining == "" {
+	if joining == "" || !p.saveRetry.IsZero() {
 		p.mu.Lock()
 		other := p.other
 		p.mu.Unlock()
@@ -652,7 +683,9 @@ func (p *wifiProvider) updateNetworks(st *wifiStatus, ws map[string]string, idle
 		if held && h.session != "" && !searching {
 			st.Paused = h.session
 		}
-		p.reviewBands(st, ws, sess, held)
+		if joining == "" {
+			p.reviewBands(st, ws, sess, held)
+		}
 	}
 }
 
@@ -924,12 +957,7 @@ func (p *wifiProvider) publish(st wifiStatus) {
 	if st.Link == "connected" && p.ip != "" {
 		st.Link, st.IP = "online", p.ip
 	}
-	if st.Error == nil && p.err != "" && st.Enabled {
-		msg := p.err
-		st.Error = &msg
-	}
-	if st.Error == nil && p.note != "" && st.Enabled {
-		msg := p.note
+	if msg := cmp.Or(p.err, p.note); st.Enabled && st.Error == nil && msg != "" {
 		st.Error = &msg
 	}
 	old := p.st
@@ -1043,14 +1071,19 @@ func (p *wifiProvider) own() error {
 // wifiLinkKeep turns IPv6 off on the interface and returns how it was,
 // leaving it up or down.
 func wifiLinkKeep(iface string) (linkState, error) {
+	_, st, err := prepareWiFiLink(iface)
+	return st, err
+}
+
+func prepareWiFiLink(iface string) (netlink.Link, linkState, error) {
 	link, err := netlink.LinkByName(iface)
 	if err != nil {
-		return linkState{}, err
+		return nil, linkState{}, err
 	}
 	a := link.Attrs()
 	st := linkState{Index: a.Index, Name: iface, OrigName: iface, WasUp: a.Flags&net.FlagUp != 0}
 	st.IPv6, _ = readSysctl(ipv6Sysctl(iface))
-	return st, disableIPv6(iface)
+	return link, st, disableIPv6(iface)
 }
 
 // restoreLink puts the interface back as ls says; keepAdmin: only its IPv6
@@ -1061,19 +1094,15 @@ func restoreLink(ls linkState, keepAdmin bool) {
 		return
 	}
 	if ls.IPv6 != "" {
-		writeSysctl(ipv6Sysctl(ls.OrigName), ls.IPv6)
+		if link, err := netlink.LinkByIndex(ls.Index); err == nil && link.Attrs().Name == ls.OrigName {
+			writeSysctl(ipv6Sysctl(ls.OrigName), ls.IPv6)
+		}
 	}
 }
 
 func wifiLinkUp(iface string) (linkState, error) {
-	link, err := netlink.LinkByName(iface)
+	link, st, err := prepareWiFiLink(iface)
 	if err != nil {
-		return linkState{}, err
-	}
-	a := link.Attrs()
-	st := linkState{Index: a.Index, Name: iface, OrigName: iface, WasUp: a.Flags&net.FlagUp != 0}
-	st.IPv6, _ = readSysctl(ipv6Sysctl(iface))
-	if err := disableIPv6(iface); err != nil {
 		return st, err
 	}
 	if err := netlink.LinkSetUp(link); err != nil {
@@ -1091,6 +1120,7 @@ func (p *wifiProvider) release(why error, toCar bool) {
 	p.mu.Lock()
 	owned, l := p.owned, p.link
 	p.owned, p.joining, p.link = false, "", nil
+	p.saveRetry, p.stuckSince = time.Time{}, nil
 	p.mu.Unlock()
 	if l != nil {
 		l.end(why)
@@ -1136,9 +1166,7 @@ func restoreWiFi(record string, toCar bool) {
 	case json.Unmarshal(b, &rec) != nil || rec.Link.Index <= 0:
 	case rec.GivenBack:
 	case toCar:
-		if rec.Link.IPv6 != "" {
-			writeSysctl(ipv6Sysctl(rec.Link.OrigName), rec.Link.IPv6)
-		}
+		restoreLink(rec.Link, true)
 		rec.GivenBack = true
 		if writeJSON(record, rec, 0644) == nil {
 			return
@@ -1303,7 +1331,7 @@ func (p *wifiProvider) forget(ssid string) error {
 func (p *wifiProvider) cancelJoin() {
 	p.mu.Lock()
 	joining := p.joining
-	p.joining = ""
+	p.joining, p.saveRetry = "", time.Time{}
 	p.mu.Unlock()
 	if joining != "" {
 		p.wpa.reload()

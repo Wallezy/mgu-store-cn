@@ -26,13 +26,11 @@ for names and descriptions from sources. Each atlas is 1024 px wide (mgu-render'
 limit) and has a key from its contents, so the renderer, which shares
 atlases between apps by id, never mixes them up with another font's.
 """
-import glob, hashlib, json, os, sys, zlib
+import hashlib, json, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_fonts
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, '..')
 FONT_DIR = bake_fonts.LANGUAGE_DIR
 WEIGHT = 500
 PUNCTUATION = '，。：；？！（）、“”‘’《》【】—…·'
@@ -99,8 +97,8 @@ def locale_text(font):
 
 
 def atlas(family, path, name, size, chars):
-    bake_fonts.TEXT = ''.join(sorted(set(bake_fonts.TEXT + PUNCTUATION + chars)))
-    a, pixels = bake_fonts.bake(path, size, WEIGHT, 1024, raw=True)
+    chars = sorted(set(bake_fonts.TEXT + PUNCTUATION + chars))
+    a, pixels = bake_fonts.bake(path, size, WEIGHT, 1024, raw=True, chars=chars)
     h = hashlib.sha256(json.dumps(a, sort_keys=True, separators=(',', ':')).encode())
     h.update(pixels)
     a['key'] = '%s %s@%d@%s' % (family, name, size, h.hexdigest()[:16])
@@ -128,13 +126,8 @@ def main():
         sets.append(('titles', 64, titles))
     for name, sz, chars in sets:
         a, pixels = atlas(family, sys.argv[2], name, sz, chars)
-        packed = zlib.compress(pixels, 9)
-        a['offset'] = len(blobs)
-        a['length'] = len(packed)
-        blobs.extend(packed)
+        bake_fonts.append_slice(blobs, a, pixels)
         sizes.append(a)
-        bake_fonts.TEXT = base
-    face = {'family': family, 'sizes': sizes}
     out_json = os.path.join(FONT_DIR, '%s.json' % sys.argv[1])
     out_bin = os.path.join(FONT_DIR, '%s.bin' % sys.argv[1])
     with open(out_json, 'w', encoding='utf-8', newline='\n') as o:
@@ -143,7 +136,7 @@ def main():
                    'license': 'SIL Open Font License 1.1 (LICENSES.txt)', 'sizes': sizes}, o, separators=(',', ':'))
     with open(out_bin, 'wb') as o:
         o.write(blobs)
-    for a in face['sizes']:
+    for a in sizes:
         print('%s: %d glyphs, %d x %d' % (a['key'], len(a['glyphs']), a['atlasW'], a['atlasH']))
     print('%s: %d + %d bytes' % (os.path.relpath(out_json), os.path.getsize(out_json), os.path.getsize(out_bin)))
 

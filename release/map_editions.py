@@ -5,17 +5,24 @@
 import argparse
 import concurrent.futures
 import fcntl
+import gzip
+import io
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import tarfile
 import tempfile
 from urllib.parse import unquote
 
 import prepare_cn as P
 
 MAP = "robertn_waze_cluster"
+FULLVIEW = "cockpit-fullview"
+# Cockpit+ v0.10.10 ships a new bmw_font.js in FullView 1.2.24. Only this
+# reviewed upstream archive gets a CN revision for the reused version.
+FULLVIEW_FONT_SHA256 = "0beddf58c786da1fdb372b1f56029eec5142d0948977f5d92a20a187a68c9f6d"
 COMMON = ("cluster-render", "waze-on-cluster", MAP)
 REPOS = {
     "official": "robertnisipeanu/idrive-apps",
@@ -24,7 +31,7 @@ REPOS = {
 }
 IDS = {
     "official": COMMON,
-    "cockpit": COMMON + ("cockpit-fullview", "id7_cockpit_plus"),
+    "cockpit": COMMON + (FULLVIEW, "id7_cockpit_plus"),
     "cards": ("carplay-cards-pro",),
 }
 
@@ -66,10 +73,59 @@ def inspect_package(file, item, *, catalog_omits_requires=False):
             raise ValueError("Wrong map package identity")
         # FullView can publish its dependencies in the verified package alone.
         # A supplied catalog value, even an explicit {}, must agree with it.
-        if catalog_omits_requires and item["id"] == "cockpit-fullview":
+        if catalog_omits_requires and item["id"] == FULLVIEW:
             item["requires"] = pkg.get("requires", {})
         if item["kind"] == "tool" and "requires" in pkg and pkg["requires"] != item["requires"]:
             raise ValueError("Map tool requirements differ from its catalog: " + item["id"])
+
+
+def next_patch(version):
+    base, patch = version.rsplit(".", 1)
+    return f"{base}.{int(patch) + 1}"
+
+
+def write_fullview_revision(source, package, version):
+    """Rewrite only the install version in an inspected tool archive."""
+    with (tarfile.open(source, "r:gz") as src, package.open("wb") as raw,
+          gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as compressed,
+          tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as dest):
+        for member in src:
+            data = src.extractfile(member) if member.isfile() else None
+            if member.name == "component.json":
+                manifest = json.load(data)
+                manifest["version"] = version
+                payload = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
+                member.size = len(payload)
+                data = io.BytesIO(payload)
+            dest.addfile(member, data)
+
+
+def revise_fullview(cache, item, previous):
+    version, original = item["version"], item["artifact"]
+    prior = next((c for c in (previous or {}).get("components", []) if c["id"] == FULLVIEW), {})
+    if version == prior.get("upstreamVersion"):
+        if original["sha256"] != prior["upstreamSha256"]:
+            raise ValueError("cockpit replaced release: " + FULLVIEW)
+    elif version != "1.2.24" or original["sha256"] != FULLVIEW_FONT_SHA256:
+        # A genuine upstream upgrade can land on the version occupied by
+        # our revision. Return to upstream packages as soon as it overtakes it.
+        if "upstreamVersion" not in prior or version != prior["version"]:
+            return
+    installed = next_patch(version)
+    with tempfile.TemporaryDirectory(dir=cache) as folder:
+        package = Path(folder) / f"{FULLVIEW}@{installed}.tgz"
+        write_fullview_revision(P.regular(cache, package_path(item)), package, installed)
+        artifact = {"name": package.name, "size": package.stat().st_size, "sha256": P.digest(package)}
+        item.update(version=installed, upstreamVersion=version, upstreamSha256=original["sha256"],
+                    cnRevision=1, artifact=artifact)
+        artifact["url"] = package_path(item)
+        inspect_package(package, item)
+        target = cache / artifact["url"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            P.verified(target, artifact["sha256"])
+        else:
+            package.replace(target)
 
 
 def validate_feed(key, feed):
@@ -91,6 +147,15 @@ def validate_feed(key, feed):
                        or not isinstance(v, str) or not P.VERSION.fullmatch(v)
                        for dep, v in item["requires"].items())):
             raise ValueError("Invalid map package: " + identity)
+        if any(field in item for field in ("upstreamVersion", "upstreamSha256", "cnRevision")):
+            upstream = item.get("upstreamVersion", "")
+            sha = item.get("upstreamSha256", "")
+            if (identity != FULLVIEW or type(item.get("cnRevision")) is not int or item["cnRevision"] != 1
+                    or not isinstance(upstream, str) or not P.VERSION.fullmatch(upstream)
+                    or not isinstance(sha, str) or not P.SHA.fullmatch(sha)
+                    or version != next_patch(upstream)
+                    or (upstream == "1.2.24" and sha != FULLVIEW_FONT_SHA256)):
+                raise ValueError("Invalid FullView revision")
 
 
 def selected(catalog):
@@ -267,6 +332,8 @@ def read_feed(cache, key, previous):
                 tmp.replace(path)
         else:
             inspect_package(path, item, catalog_omits_requires=omitted)
+        if item["id"] == FULLVIEW:
+            revise_fullview(cache, item, previous)
     validate_feed(key, feed)
     if previous:
         check_transition({key: previous}, {key: feed})

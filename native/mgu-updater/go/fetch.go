@@ -158,8 +158,7 @@ func (j *fetchJob) idle() time.Duration {
 
 // a job's or a set's stop: once on, nothing of it goes further
 type haltCtx struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx context.Context
 }
 
 func (h *haltCtx) on() bool { return h != nil && h.ctx.Err() != nil }
@@ -462,6 +461,17 @@ func (s *connSettings) dial(ctx context.Context, addr string) (net.Conn, error) 
 		return cctx.Err() == context.DeadlineExceeded || (ctx.Err() == nil && !time.Now().Before(deadline))
 	}
 	timeout := fmt.Sprintf("no connection in %d s", (connectMs+500)/1000)
+	dialFailure := func(err error) *netErr {
+		if late() {
+			return &netErr{msg: timeout, connect: true}
+		}
+		code := errCode(err)
+		msg := code
+		if msg == "" {
+			msg = err.Error()
+		}
+		return &netErr{msg: msg, code: code, connect: true}
+	}
 	lookup := lookupVia(s.dns)
 	if s.probe {
 		lookup = func(ctx context.Context, host string) (string, error) {
@@ -503,26 +513,12 @@ func (s *connSettings) dial(ctx context.Context, addr string) (net.Conn, error) 
 	} else {
 		ip, err := lookup(cctx, host)
 		if err != nil {
-			if late() {
-				return nil, &netErr{msg: timeout, connect: true}
-			}
-			code := errCode(err)
-			if code == "" {
-				code = err.Error()
-			}
-			return nil, &netErr{msg: code, code: errCode(err), connect: true}
+			return nil, dialFailure(err)
 		}
 		var d net.Dialer
 		raw, err = d.DialContext(cctx, "tcp", net.JoinHostPort(ip, portText))
 		if err != nil {
-			if late() {
-				return nil, &netErr{msg: timeout, connect: true}
-			}
-			code := errCode(err)
-			if code == "" {
-				code = err.Error()
-			}
-			return nil, &netErr{msg: code, code: errCode(err), connect: true}
+			return nil, dialFailure(err)
 		}
 	}
 	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}
@@ -537,14 +533,7 @@ func (s *connSettings) dial(ctx context.Context, addr string) (net.Conn, error) 
 		if errors.As(err, &ne) {
 			return nil, ne
 		}
-		if late() {
-			return nil, &netErr{msg: timeout, connect: true}
-		}
-		code := errCode(err)
-		if code == "" {
-			code = err.Error()
-		}
-		return nil, &netErr{msg: code, code: errCode(err), connect: true}
+		return nil, dialFailure(err)
 	}
 	return tc, nil
 }
@@ -1122,12 +1111,10 @@ func download(j *fetchJob) map[string]any {
 			from = 0
 		}
 		if from > best {
+			best = from
 			misses = 0
 		} else {
 			misses++
-		}
-		if from > best {
-			best = from
 		}
 		if misses > maxRetries {
 			return finish(r)
@@ -1165,7 +1152,7 @@ func downloadAll(j *fetchJob) map[string]any {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	halt := &haltCtx{ctx: ctx, cancel: cancel}
+	halt := &haltCtx{ctx: ctx}
 	par := defParallel
 	if j.Parallel > 0 {
 		par = int(j.Parallel)
@@ -1257,10 +1244,8 @@ func removeTree(dir string) {
 		}
 		if st.IsDir() {
 			removeTree(p)
-			os.Remove(p)
-		} else {
-			os.Remove(p)
 		}
+		os.Remove(p)
 	}
 }
 
@@ -1356,7 +1341,7 @@ func fetchServe(pool *transportPool) int {
 		j.pool = pool
 		j.emit = say
 		ctx, cancel := context.WithCancel(context.Background())
-		j.halt = &haltCtx{ctx: ctx, cancel: cancel}
+		j.halt = &haltCtx{ctx: ctx}
 		key := string(msg.ID)
 		mu.Lock()
 		running[key] = cancel

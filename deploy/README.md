@@ -1098,7 +1098,7 @@ changes wait for the next start of the head unit.
 
 ```sh
 node deploy/test/cn_installer.js     # CN transport/bootstrap fixtures on macOS/Linux, no head unit
-sh deploy/test/run.sh                # in Docker, as root: the unit's code on Node 8.16.2 (MGU_TEST_UNIT_NODE); MGU_TEST_ONLY=testKit,... runs those test functions only; MGU_TEST_INSTALL_EXE=<file> runs an mgu-install executable in place of the script
+sh deploy/test/run.sh                # in Docker, as root: the unit's code on Node 8.16.2 (MGU_TEST_UNIT_NODE); MGU_TEST_ONLY=testToolInstall,testApps runs those test functions only; MGU_TEST_INSTALL_EXE=<file> runs an mgu-install executable in place of the script
 node tools/test/run.js               # the linker and packer; sh tools/test/run.sh: on Node 8.16.2
 MGU_TEST_NODE_VERSION=8.9.4 sh deploy/test/run.sh   # both run.sh: on Node 8.9.4
 make -C deploy/wipe-guard test check-target   # the crash wipe guard's boot check and helper; its library's build and checks

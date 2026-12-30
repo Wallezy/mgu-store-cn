@@ -39,6 +39,7 @@ const cp = require('child_process');
 const RELEASE = '20261003';
 const NAME = 'cpython-3.12.15+20261003-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz';
 const SHA256 = '731af898886c5f821890dc901eca3c651cca8e51fa7308c159d12a1194aeac91';
+const HTTP_TIMEOUT_MS = 60000;
 const FULL = 'cpython-3.12.15+20261003-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst';
 const FULL_SHA256 = 'aaeeeeea4f98a41c7acd7379229a374c201aee45c1954be5788c18af83733d2b';
 const url = (name) => `https://github.com/astral-sh/python-build-standalone/releases/download/${RELEASE}/${encodeURIComponent(name)}`;
@@ -84,24 +85,35 @@ function mkdirp(dir) {
     }
 }
 
-function get(url, file, redirects) {
+function get(reqUrl, file, redirects) {
     return new Promise((resolve, reject) => {
-        https.get(url, { headers: { 'User-Agent': 'mgu-python-build' } }, (res) => {
+        const req = https.get(reqUrl, { headers: { 'User-Agent': 'mgu-python-build' }, timeout: HTTP_TIMEOUT_MS }, (res) => {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 5) {
                 res.resume();
-                resolve(get(new (require('url').URL)(res.headers.location, url).toString(), file, redirects + 1));
+                resolve(get(new (require('url').URL)(res.headers.location, reqUrl).toString(), file, redirects + 1));
                 return;
             }
             if (res.statusCode !== 200) {
                 res.resume();
-                reject(new Error(`${url}: HTTP ${res.statusCode}`));
+                reject(new Error(`${reqUrl}: HTTP ${res.statusCode}`));
                 return;
             }
             const out = fs.createWriteStream(file);
+            res.on('error', (err) => {
+                out.destroy();
+                reject(err);
+            });
+            out.on('error', (err) => {
+                res.destroy();
+                reject(err);
+            });
+            out.once('finish', resolve);
             res.pipe(out);
-            out.on('finish', () => resolve());
-            out.on('error', reject);
-        }).on('error', reject);
+        });
+        req.on('timeout', () => {
+            req.destroy(new Error(`${reqUrl}: timed out after ${HTTP_TIMEOUT_MS} ms`));
+        });
+        req.on('error', reject);
     });
 }
 
@@ -193,15 +205,7 @@ function zip(entries) {
         const head = Buffer.alloc(46);
         head.writeUInt32LE(0x02014b50, 0);
         head.writeUInt16LE(0x0314, 4); // made by: Unix
-        head.writeUInt16LE(20, 6);
-        head.writeUInt16LE(0, 8);
-        head.writeUInt16LE(8, 10);
-        head.writeUInt16LE(0, 12);
-        head.writeUInt16LE(DOS_DATE, 14);
-        head.writeUInt32LE(crc, 16);
-        head.writeUInt32LE(data.length, 20);
-        head.writeUInt32LE(e.data.length, 24);
-        head.writeUInt16LE(name.length, 28);
+        local.copy(head, 6, 4, 28); // version needed through filename length are identical in both ZIP headers
         head.writeUInt32LE(((0o100644 << 16) >>> 0), 38);
         head.writeUInt32LE(offset, 42);
         parts.push(local, name, data);
@@ -277,10 +281,6 @@ function main() {
         cp.execFileSync('tar', ['-xf', full, '-C', stage, 'python/licenses']);
         const py = path.join(stage, 'python');
         const lib = path.join(py, 'lib', STDLIB);
-        const copy = (from, to, mode) => {
-            mkdirp(path.dirname(path.join(OUT, to)));
-            fs.writeFileSync(path.join(OUT, to), fs.readFileSync(path.join(py, from)), { mode });
-        };
         mkdirp(path.join(OUT, 'bin'));
         fs.writeFileSync(path.join(OUT, 'bin', 'python3'), setLoader(fs.readFileSync(path.join(py, 'bin', STDLIB)), LOADER), { mode: 0o755 });
         const files = stdlibFiles(lib);
@@ -297,7 +297,8 @@ function main() {
         mkdirp(path.join(OUT, 'lib', STDLIB, 'lib-dynload'));
         fs.writeFileSync(path.join(OUT, 'lib', STDLIB, 'lib-dynload', '.empty'), '');
         const certifi = `lib/${STDLIB}/site-packages/pip/_vendor/certifi`;
-        copy(`${certifi}/cacert.pem`, 'ssl/cacert.pem', 0o644);
+        mkdirp(path.join(OUT, 'ssl'));
+        fs.writeFileSync(path.join(OUT, 'ssl', 'cacert.pem'), fs.readFileSync(path.join(py, certifi, 'cacert.pem')), { mode: 0o644 });
         const licences = path.join(py, 'licenses');
         const texts = fs.readdirSync(licences).sort().map((n) => [n, fs.readFileSync(path.join(licences, n))])
             .concat([['LICENSE.certifi.txt (ssl/cacert.pem)', fs.readFileSync(path.join(py, certifi, 'LICENSE'))]]);

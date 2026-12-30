@@ -407,10 +407,7 @@ func (m *mountTable) resolve(id string, lower bool) string {
 	return m.resolve(best, false)
 }
 
-// cgroupUnit: the systemd service a process runs in, from its
-// /proc/<pid>/cgroup: the systemd hierarchy's path (cgroup v1's
-// name=systemd, else v2's), its innermost .service; "" for none.
-func cgroupUnit(lines []string) string {
+func cgroupPath(lines []string) string {
 	path := ""
 	for _, l := range lines {
 		f := strings.SplitN(l, ":", 3)
@@ -418,13 +415,20 @@ func cgroupUnit(lines []string) string {
 			continue
 		}
 		if f[1] == "name=systemd" {
-			path = f[2]
-			break
+			return f[2]
 		}
 		if f[0] == "0" && f[1] == "" {
 			path = f[2]
 		}
 	}
+	return path
+}
+
+// cgroupUnit: the systemd service a process runs in, from its
+// /proc/<pid>/cgroup: the systemd hierarchy's path (cgroup v1's
+// name=systemd, else v2's), its innermost .service; "" for none.
+func cgroupUnit(lines []string) string {
+	path := cgroupPath(lines)
 	parts := strings.Split(path, "/")
 	for i := len(parts) - 1; i >= 0; i-- {
 		if strings.HasSuffix(parts[i], ".service") {
@@ -552,18 +556,24 @@ func (s *stats) wear(r wearRead, uids map[int]wearRef, units map[string]wearRef)
 			// with no file to place it, the kind the component wrote to alone
 			// at an earlier sample (this sample's noted after, whatever the order)
 			shares := p.shares()
-			if ref != nil && len(shares) == 1 {
+			if ref != nil && shares != nil {
 				for k := range shares {
-					alone[*ref] = k
+					if prev, seen := alone[*ref]; seen && prev != k {
+						alone[*ref] = "" // mixed across files or processes
+					} else {
+						alone[*ref] = k
+					}
 				}
-			} else if ref != nil && shares == nil && s.lastKind[*ref] != "" {
+			} else if ref != nil && s.lastKind[*ref] != "" {
 				shares = map[string]float64{s.lastKind[*ref]: 1}
 			}
 			st.add(ref, delta, shares)
 		}
 	}
 	for ref, k := range alone {
-		s.lastKind[ref] = k
+		if k != "" {
+			s.lastKind[ref] = k
+		}
 	}
 	s.pids = r.procs
 	st.Boot, st.Disk, st.Mono, st.Sects, st.Pgout = r.boot, r.disk, r.mono, r.sects, r.pgout

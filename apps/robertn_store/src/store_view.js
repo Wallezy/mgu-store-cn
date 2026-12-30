@@ -3,11 +3,9 @@ const i18n = require('./i18n.js');
 
 const tr = i18n.t;
 /**
- * The Store's texts, from mgu-updater's state (native/mgu-updater/go/updater.go
- * state()): the status line, each row's second column, what a press on a
- * row does, and the Sources, Accounts, sign-in and Phone access pages. No I/O, so
- * tools/test_view.js runs it offline. A field an older updater does not
- * report hides what depends on it.
+ * The Store derives its labels and row actions from the updater's state()
+ * in go/updater.go. Missing fields hide the controls that depend on them.
+ * tools/test_view.js exercises these functions offline.
  */
 
 const PHASE = { download: 'Downloading', verify: 'Verifying', build: 'Building', install: 'Installing',
@@ -77,11 +75,18 @@ function listed(row) {
     return row.compat !== 'no' || !!row.installed;
 }
 
-/* An app install queued for the next start (iDrive 8: MainApp takes it
- * only then): the updater reports it pending (nextStart "install", an
- * updater before 0.8.2 reports no nextStart: an app pending a restart that
- * would update) while the car still lists the old version, or none. Not
- * offered again. */
+/* The default app list groups overlapping CN tools under All. Keep an
+ * installed app, an operation and its result visible throughout an update. */
+function defaultApp(st, row) {
+    if (st.distribution !== 'walle-cn' || row.source !== 'idrive-apps' || row.kind !== 'app') return true;
+    const id = row.listedId || row.id;
+    if (id !== 'dpf' && id !== 'osa') return true;
+    return row.status !== 'available' || !!(row.installed || row.error || row.queued || row.pendingReboot ||
+        row.nextStart || (st.busy && st.busy.id === row.id));
+}
+
+/* MainApp can keep listing the old version until the next start.
+ * Updaters before 0.8.2 only expose pendingReboot. */
 function startPending(row) {
     return row.nextStart !== undefined ? row.nextStart === 'install'
         : !!row.pendingReboot && row.kind === 'app' && (row.status === 'update' || row.status === 'available');
@@ -189,7 +194,10 @@ function codeMessage(m) {
 /* The components, each titled with its source's name (sourceNames). */
 function withSources(rows, sources) {
     const name = sourceNames(rows, sources);
-    return (rows || []).map((r) => (name(r) ? Object.assign({}, r, { title: `${r.title} (${name(r)})` }) : r));
+    return (rows || []).map((r) => {
+        const source = name(r);
+        return source ? Object.assign({}, r, { title: `${r.title} (${source})` }) : r;
+    });
 }
 
 /* The second column of a component's row. */
@@ -279,6 +287,10 @@ function undoable(row, busy) {
         !row.nextStart && !(busy && busy.id === row.id);
 }
 
+function hasUpdate(row) {
+    return row.status === 'update' && !notForUnit(row) && !row.blocked && !startPending(row);
+}
+
 /* The second column of the start screen's Apps and Head-unit tools rows,
  * for the catalog rows of that kind: the running install, a failure, or
  * how many updates there are. */
@@ -290,7 +302,7 @@ function groupState(rows, busy) {
     if (rows.some((r) => r.error)) {
         return tr("Failed");
     }
-    const updates = rows.filter((r) => r.status === 'update' && !notForUnit(r) && !r.blocked && !startPending(r)).length;
+    const updates = rows.filter(hasUpdate).length;
     return updates ? (updates > 1 ? tr('{0} updates', updates) : tr('{0} update', updates)) : '';
 }
 
@@ -302,6 +314,85 @@ function capacityWarning(c) {
     if (c && c.lowFiles) return tr("Few file slots");
     if (c && c.uids && c.uids.free === 0) return tr("No free app IDs");
     return '';
+}
+
+/* Only translate known updater messages at display time. Keep the original
+ * diagnostic on the state for logs and changes of the HMI language. */
+function updaterError(message) {
+    const language = i18n.language();
+    const tw = language === 'zh-TW';
+    if (!message || (!tw && language !== 'zh-CN')) return message;
+    const source = /^(?:(.+): )?CN (source must provide a nonempty walle-cn release catalog|catalog belongs to another release channel)$/.exec(message);
+    if (source) {
+        const label = source[1] ? sourceLabel({ label: source[1] }) + ' · ' : '';
+        if (source[2].startsWith('catalog')) {
+            return label + (tw ? '來源與目前的更新管道不符，請重新檢查更新' : '来源与当前更新渠道不符，请重新检查更新');
+        }
+        return label + (tw ? '國內版來源清單為空或格式有誤，請重新檢查更新' : '国内版来源目录为空或格式有误，请重新检查更新');
+    }
+    const owner = /^([a-z0-9_-]+) is already installed from (.+)$/.exec(message);
+    if (owner) {
+        const from = sourceLabel({ label: owner[2] });
+        return tw ? owner[1] + ' 已由 ' + from + ' 安裝，請從該來源更新' : owner[1] + ' 已由 ' + from + ' 安装，请从该来源更新';
+    }
+    if (/^map (?:catalog changed, select again|selection changed, select again|selection changed during download)$/.test(message)) {
+        return tw ? '地圖版本已變更，請重新選擇' : '地图版本已变更，请重新选择';
+    }
+    const file = /^([a-z0-9_-]+): map (download size or SHA-256 mismatch|release differs from the installed version)$/.exec(message);
+    if (file) {
+        return file[1] + (file[2].startsWith('download')
+            ? (tw ? ' 下載檔案驗證失敗，請重試' : ' 下载文件校验失败，请重试')
+            : (tw ? ' 與已安裝的地圖版本不符，請重新檢查更新' : ' 与已安装的地图版本不符，请重新检查更新'));
+    }
+    return message;
+}
+
+function atLeast(version, minimum) {
+    if (!/^\d+\.\d+\.\d+$/.test(version) || !/^\d+\.\d+\.\d+$/.test(minimum)) return false;
+    const available = version.split('.').map(Number);
+    const required = minimum.split('.').map(Number);
+    for (let i = 0; i < available.length; i++) {
+        if (available[i] !== required[i]) return available[i] > required[i];
+    }
+    return true;
+}
+
+/* A standalone listing cannot take over a shared tool. Offer the managed
+ * picker only if it can supply the requested Cockpit+ and owns the installed
+ * map components. The picker still requires an explicit, hash-bound choice. */
+function cockpitPicker(st, row, dep) {
+    const shared = ['cluster-render', 'waze-on-cluster', 'cockpit-fullview'];
+    if (st.distribution !== 'walle-cn' || (row.installAs || row.id) !== 'id7_cockpit_plus' ||
+        row.installed || row.blocked || notForUnit(row) || !shared.includes(dep)) return null;
+    const maps = st.components.find((c) => c.id === 'robertn_waze_cluster' && Array.isArray(c.mapChoices));
+    if (!maps || maps.blocked || notForUnit(maps) || maps.pendingReboot ||
+        !maps.mapChoices.some((o) => o.key === 'cockpit' && o.release && atLeast(o.version, row.version) &&
+            (maps.mapEdition !== 'cockpit' || o.update))) return null;
+    const foreign = st.components.some((c) => c.installed && c.source !== maps.source &&
+        (shared.includes(c.id) || c.id === 'carplay-cards-pro' || c.id === 'id7_cockpit_plus'));
+    return foreign ? null : maps;
+}
+
+function installIssue(st, row) {
+    if (!row.error) return {};
+    const need = /^needs ([a-z0-9_-]+) (\d+\.\d+\.\d+) or newer, which no source has$/.exec(row.error);
+    if (!need) return { text: updaterError(row.error) };
+    const dep = need[1];
+    const map = cockpitPicker(st, row, dep);
+    const language = i18n.language();
+    const tw = language === 'zh-TW';
+    if (!tw && language !== 'zh-CN') return { text: row.error, map };
+    const name = dep === 'cluster-render' ? (tw ? '儀表渲染器' : '仪表渲染器') : dep;
+    const conflict = st.components.some((c) => (c.installAs || c.id) === dep &&
+        c.blocked && atLeast(c.version, need[2]));
+    const why = conflict ? (tw ? '來源衝突，需' : '来源冲突，需') : '缺少';
+    let action = tw ? '請檢查來源並重試' : '请检查来源并重试';
+    if (map) {
+        action = tw ? '請在儀表板地圖選擇 Cockpit+' : '请在仪表盘地图选择 Cockpit+';
+    } else if (conflict) {
+        action = tw ? '請從原安裝來源更新' : '请从原安装来源更新';
+    }
+    return { text: why + name + ' ' + need[2] + ' 或更高版本。' + action, map };
 }
 
 /* The start screen's status line. Unreachable, the updater has either run
@@ -324,7 +415,7 @@ function statusLine(st, connected, secret, restartNote) {
     }
     const failed = st.components.find((c) => c.error && listed(c));
     if (failed && !st.busy) {
-        return `${failed.title}: ${failed.error}`;
+        return `${failed.title}: ${installIssue(st, failed).text}`;
     }
     if ((st.rebootError || restartNote) && !st.busy) {
         return tr("Restart failed: {0}", st.rebootError || restartNote);
@@ -346,9 +437,9 @@ function statusLine(st, connected, secret, restartNote) {
         return tr("Offline, {0}", checked);
     }
     if (st.catalog.error) {
-        return tr("Check failed: {0}", st.catalog.error);
+        return tr("Check failed: {0}", updaterError(st.catalog.error));
     }
-    const updates = st.components.filter((c) => c.status === 'update' && !notForUnit(c) && !c.blocked && !startPending(c)).length;
+    const updates = st.components.filter(hasUpdate).length;
     return `${updates ? (updates > 1 ? tr('{0} updates', updates) : tr('{0} update', updates)) : tr("Up to date")}, ${checked}`;
 }
 
@@ -574,9 +665,7 @@ function probeStatus(probe) {
     }
 }
 
-/* Why text is not a proxy address the updater takes (its tunnel.js parse:
- * http:// or socks5://, a host, an optional port and user name and
- * password, nothing after them); null when it is one. */
+/* Match parseProxy in go/tunnel.go so the Store can flag invalid addresses before sending them. */
 function proxyUrlError(text) {
     const m = /^(?:http|socks5h?):\/\/(?:([^\s@/?#]*)@)?(\[[0-9a-f:.]+\]|[^\s:@/?#[\]]+)(?::(\d{1,5}))?\/?$/i.exec(String(text || '').trim());
     // a % in a user name or password starts an escape (%40 for @)
@@ -625,6 +714,6 @@ function sourcesMessage(m) {
     }
 }
 
-module.exports = { githubEnabled, offersOf, offerFor, componentFor, codeLabel, codeState, codeMessage, setClusterTime, clock, setupable, proxyUrlError, localized, listed, startPending, sourceAuthor, sourceNames, withSources, removable, requiredAlone, undoable, hmiNames, notForUnit, parseSource, pickOptions, probeStatus, neededBy, actionRefusal, sourcesMessage, tokenMessage, PHASE, percent, rowState, rowAction, groupState, capacityWarning, statusLine, repositories, sourceLabel, sourceState,
+module.exports = { updaterError, installIssue, githubEnabled, offersOf, offerFor, componentFor, codeLabel, codeState, codeMessage, setClusterTime, clock, setupable, proxyUrlError, localized, listed, defaultApp, hasUpdate, startPending, sourceAuthor, sourceNames, withSources, removable, requiredAlone, undoable, hmiNames, notForUnit, parseSource, pickOptions, probeStatus, neededBy, actionRefusal, sourcesMessage, tokenMessage, PHASE, percent, rowState, rowAction, groupState, capacityWarning, statusLine, repositories, sourceLabel, sourceState,
     sourcesState, sourceActions, sourceChannel, sourceAccount, tokenLabel, tokenState, tokenSources, accountsState, loginStatus, loginCode,
     phoneState, phoneAddress };

@@ -207,11 +207,9 @@ may_mount() {
 		*) echo "mgu-render-hmi: the last start with the page template ended unconfirmed with no HMI restart, $how: not counted" ;;
 		esac
 	fi
-	if [ "$s_state" = failed ] || [ "$s_fails" -ge "$FAILS" ]; then
-		if [ "$s_state" != failed ]; then
-			s_state=failed s_boot=$boot s_at=$(date +%s) s_seen=$(seen)
-			save || :
-		fi
+	if [ "$s_fails" -ge "$FAILS" ]; then
+		s_state=failed s_boot=$boot s_at=$(date +%s) s_seen=$(seen)
+		save || :
 		return 1
 	fi
 	s_boot=$boot s_at=$(date +%s) s_seen=$(seen) s_state=mounted
@@ -236,21 +234,23 @@ hmi_run() {
 	echo "${a:-unknown} $p $s"
 }
 
+mounted_this_boot() {
+	load
+	boot=$(boot_id)
+	[ -n "$boot" ] && [ "$s_boot" = "$boot" ] && [ "$s_state" = mounted ]
+}
+
 if [ "$MODE" = shutdown ]; then
 	# var-opt-ro.service: fast, never fails, writes only for a boot that mounted the template and was not confirmed
 	set +e
-	load
-	boot=$(boot_id)
-	[ -n "$boot" ] && [ "$s_boot" = "$boot" ] && [ "$s_state" = mounted ] || exit 0
+	mounted_this_boot || exit 0
 	printf '%s %s\n' "$boot" "$(records "$s_seen")" > "$MARK.tmp" && mv -f "$MARK.tmp" "$MARK"
 	exit 0
 fi
 if [ "$MODE" = stop ]; then
 	# ExecStop: an unconfirmed boot that systemd ends in order counts nothing
 	set +e
-	load
-	boot=$(boot_id)
-	[ -n "$boot" ] && [ "$s_boot" = "$boot" ] && [ "$s_state" = mounted ] || exit 0
+	mounted_this_boot || exit 0
 	sys=$("$SYSTEMCTL" is-system-running 2>/dev/null)
 	job=$("$SYSTEMCTL" show shutdown.target -p Job 2>/dev/null)
 	case "$sys $job" in
@@ -264,9 +264,7 @@ fi
 if [ "$MODE" = confirm ]; then
 	set +e
 	renice -n 19 -p $$ >/dev/null 2>&1
-	load
-	boot=$(boot_id)
-	[ -n "$boot" ] && [ "$s_boot" = "$boot" ] && [ "$s_state" = mounted ] || exit 0
+	mounted_this_boot || exit 0
 	at=$s_at waited=0 run=
 	while [ "$waited" -lt "$WAIT" ]; do
 		sleep "$POLL"
@@ -400,7 +398,18 @@ $lines" ;;
 		esac
 	done < "$OUT/layouts"
 fi
-key_of() { (cd "$OUT" && cat "$@") | md5sum | cut -d' ' -f1; }
+key_of() {
+	cd "$OUT" || return 1
+	# /bin/sh reports only md5sum's status. Send cat's success ahead of the digest, outside the pipe.
+	result=$(
+		exec 3>&1
+		{ cat "$@" && printf 'ok ' >&3; } | md5sum
+	) || return 1
+	case $result in 'ok '*) result=${result#ok } ;; *) return 1 ;; esac
+	digest=${result%% *}
+	case $digest in *[!0-9a-f]*) return 1 ;; esac
+	[ "${#digest}" = 32 ] && echo "$digest"
+}
 # with_wide FILES WHAT: the page layout's template with the wide ones FILES (each led by a space) may be mounted (0),
 # or not: no key, its set dropped, or marked failed now (then recorded as dropped, the ones kept of this stamp, and
 # logged: the HMI failed with WHAT).

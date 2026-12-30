@@ -159,9 +159,11 @@ func fakeMessage(order, typ byte, serial, replyTo uint32, errName, sig, val stri
 // error, or no answer within the timeout; in either byte order.
 func TestDBusSupplicantHas(t *testing.T) {
 	for _, order := range []byte{'l', 'B'} {
-		var got fakeCall
 		fakeBus(t, order, func(member string, args []string) (string, bool) {
-			got = fakeCall{member: member, args: args}
+			if member != "GetInterface" || len(args) != 1 {
+				t.Errorf("%c call: %s %q", order, member, args)
+				return "org.freedesktop.DBus.Error.InvalidArgs", true
+			}
 			switch args[0] {
 			case "wlan1":
 				return "", true
@@ -175,9 +177,6 @@ func TestDBusSupplicantHas(t *testing.T) {
 		if has, err := dbusSupplicantHas("wlan1"); !has || err != nil {
 			t.Errorf("%c wlan1: %v %v, want true", order, has, err)
 		}
-		if got.member != "GetInterface" || len(got.args) != 1 || got.args[0] != "wlan1" {
-			t.Errorf("%c call: %+v", order, got)
-		}
 		if has, err := dbusSupplicantHas("wlan0"); has || err != nil {
 			t.Errorf("%c wlan0: %v %v, want false", order, has, err)
 		}
@@ -190,8 +189,12 @@ func TestDBusSupplicantHas(t *testing.T) {
 func TestDBusNoAnswer(t *testing.T) {
 	fakeBus(t, 'l', func(string, []string) (string, bool) { return "", false })
 	start := time.Now()
-	err := dbusCall(300*time.Millisecond, "fi.w1.wpa_supplicant1", "/fi/w1/wpa_supplicant1",
-		"fi.w1.wpa_supplicant1", "GetInterface", "wlan1")
+	c, err := dialBus(300 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.close()
+	_, err = c.call(wpaDBus, wpaDBusPath, wpaDBus, "GetInterface", "s", "wlan1")
 	if !errors.Is(err, errDBusNoAnswer) || time.Since(start) > 2*time.Second {
 		t.Errorf("%v after %v, want no answer", err, time.Since(start))
 	}

@@ -229,6 +229,7 @@ class Drawn extends EventEmitter {
         this.on_ = false;
         this.dirty = false;
         this.sentAt = 0;
+        this.sentItems = this.shownItems = null;
         this.keepalive = null;
         this.touch = null;
         this.drag = null;                   // a drag's cached layers (_dragFrame), for the page as at gen
@@ -257,6 +258,7 @@ class Drawn extends EventEmitter {
         this.gpu.on('close', () => this._setMode(null));
         this.gpu.on('tick', (n) => {
             this.timing.trace('tick', n);
+            this.shownItems = this.sentItems;
             if (this.dirty) {
                 if (this.touch && this.touch.drag) {
                     this._dragFrame(this.touch.region.key, this.touch.gen);
@@ -581,7 +583,20 @@ class Drawn extends EventEmitter {
             if (Date.now() - this.sentAt < KEEPALIVE_MS) {
                 return;
             }
-            if (this.dirty) {
+            // TOUCH can lose its UP. Draw deferred changes once the rows
+            // stop moving, without turning a pause into a release.
+            const t = this.touch;
+            if (t && t.drag && t.gen !== this.gen) {
+                this.render();
+                t.region = this.regions.find((r) => r.key === t.region.key);
+                if (t.region) {
+                    t.gen = this.gen;
+                    t.from = this.scroll[t.region.key] || 0;
+                    t.y = t.lastY;
+                } else {
+                    this.touch = null;
+                }
+            } else if (this.dirty) {
                 this.render(true);
             } else {
                 this.gpu.alive();
@@ -631,19 +646,7 @@ class Drawn extends EventEmitter {
             r = frame(m, { textScale: this.scale, focus: this.focus, scroll: this.scroll, layout: this.layout });
         }
         if (t0) { this.timing.model += tm - t0; this.timing.layout += msNow() - tm; }
-        let scrollChanged = false;
-        const sk = Object.keys(this.scroll);
-        if (sk.length !== Object.keys(prevScroll).length) {
-            scrollChanged = true;
-        } else {
-            for (let i = 0; i < sk.length; i++) {
-                if (this.scroll[sk[i]] !== prevScroll[sk[i]]) {
-                    scrollChanged = true;
-                    break;
-                }
-            }
-        }
-        if (!modelSame || (!same && scrollChanged)) {
+        if (!modelSame || (!same && !deepEqual(this.scroll, prevScroll))) {
             this.gen++;
         }
         const rec = r.rec;
@@ -740,6 +743,7 @@ class Drawn extends EventEmitter {
         // buffer is full, the frame still on its way)
         const written = this.gpu.ready && this.gpu.native && !!this.gpu.placement;
         const ts = this.timing.on ? usNow() : 0;      // before the write: mgu-render may have it before the write returns
+        this.sentItems = kind === 'whole' ? this.items : null;
         this.gpu.frame(rec);
         if (written) {
             const n = ++this.timing.sent;
@@ -750,6 +754,10 @@ class Drawn extends EventEmitter {
             this.timing.trace('send', n, '', ts);
         }
         if (t1) { this.timing.frames++; this.timing.send += msNow() - t1; }
+        this._dropRetired();
+    }
+
+    _dropRetired() {
         this.retired.forEach((L) => {
             kit.dropLayer(L);
             this.gpu.dropLayer(L.layerId);
@@ -765,7 +773,6 @@ class Drawn extends EventEmitter {
      * gen: the page's as the touch started. */
     _dragFrame(key, gen) {
         if (!this.on_) {
-            this.render();
             return;
         }
         const now = Date.now();
@@ -824,12 +831,10 @@ class Drawn extends EventEmitter {
 
     /* Hidden: the drag's layers and those retired dropped now (the next frame, once shown, is built whole). */
     _dropKept() {
+        this.touch = null;
+        this.sentItems = this.shownItems = null;
         this._dragEnd();
-        this.retired.forEach((L) => {
-            kit.dropLayer(L);
-            this.gpu.dropLayer(L.layerId);
-        });
-        this.retired = [];
+        this._dropRetired();
     }
 
     /* The drag's layers retired: dropped after the next frame sent. */
@@ -907,8 +912,20 @@ class Drawn extends EventEmitter {
     }
 
     _touchEvent(phase, x, y) {
+        if (!this.on_) {
+            return;
+        }
         if (phase === 'down') {
-            this.touch = { x, y, item: hit(this.items, x, y), drag: false, region: this.regions.find((g) =>
+            if (this.touch && this.touch.drag) {
+                this._settle(this.touch);
+            }
+            // While a replacement frame waits for its TICK, a tap must
+            // mean the same thing on both frames.
+            const item = hit(this.items, x, y);
+            const act = item >= 0 && this.items[item].act;
+            const shown = this.shownItems && this.shownItems[hit(this.shownItems, x, y)];
+            const pending = this.dirty || this.held || (this.gpu.waiting && (!shown || !deepEqual(shown.act, act)));
+            this.touch = { x, y, item: pending ? -1 : item, act, drag: false, region: this.regions.find((g) =>
                 x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) || null };
             this.touch.gen = this.gen;
             if (this.touch.region) {
@@ -928,6 +945,7 @@ class Drawn extends EventEmitter {
                 t.drag = true;
             }
             if (t.drag) {
+                t.lastY = y;
                 const step = t.region.step;     // whole pixels: the rows' layer lands where the frame built whole draws them
                 const top = Math.max(0, Math.min(t.region.max, Math.round(t.from * step + t.y - y) / step));
                 if (top === (this.scroll[t.region.key] || 0) && this.focus === -1) {
@@ -951,8 +969,8 @@ class Drawn extends EventEmitter {
                 this._settle(t);
             } else if (!t.region && this.top().name === 'repositories') {
                 this.pop();
-            } else if (t.item >= 0 && hit(this.items, x, y) === t.item) {
-                this._press(this.items[t.item].act);
+            } else if (t.item >= 0 && hit(this.items, x, y) === t.item && deepEqual(this.items[t.item].act, t.act)) {
+                this._press(t.act);
             }
         }
     }
@@ -1042,22 +1060,20 @@ class Drawn extends EventEmitter {
     _pictureDone(f, pic, decoded) {
         this.decoding.delete(f);
         this.pics.set(f, { img: pic, used: Date.now() });
-        if (decoded) {
-            this._evict();
-        }
-        // while a new page waits for its visible pictures, wait until the last one finishes (or PICTURES_MS fires)
-        if (this.held && this.visibleIcons.some((k) => this.decoding.has(k))) {
-            if (decoded) {
-                this.picDecoded = true;
-            }
-            return;
-        }
+        this._evict();
         if (decoded) {
             this.picDecoded = true;
         }
-        if (!decoded && !this.held) {
+        // A held page waits for its last visible picture or PICTURES_MS.
+        if (this.held && this.visibleIcons.some((k) => this.decoding.has(k))) {
             return;
         }
+        if (decoded || this.held) {
+            this._schedulePictureRefresh();
+        }
+    }
+
+    _schedulePictureRefresh() {
         if (!this.picRefresh) {
             this.picRefresh = setImmediate(() => {
                 const needRefresh = this.picDecoded;
@@ -1082,13 +1098,7 @@ class Drawn extends EventEmitter {
                 kit.dropImage(v.img);
                 v.img = null;
                 this.picDecoded = true;
-                if (!this.picRefresh) {
-                    this.picRefresh = setImmediate(() => {
-                        this.picRefresh = null;
-                        this.picDecoded = false;
-                        this.refresh(true);
-                    });
-                }
+                this._schedulePictureRefresh();
             }
         });
     }

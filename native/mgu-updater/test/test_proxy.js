@@ -283,7 +283,7 @@ function testFetch(pki) {
             r.last.error === 'proxy setting: a proxy address starts with http:// or socks5://', tries(r));
         o.seen.length = 0;
         Object.keys(proxies).forEach((k) => { proxies[k].log.length = 0; });
-        return runFetch(Object.assign(base(), { url: url('localhost', '/redirect').replace('/redirect', '/file'), dns: [] }));
+        return runFetch(Object.assign(base(), { url: url('localhost', '/file'), dns: [] }));
     }).then((r) => {
         ok('none: without a proxy the connection is direct, no proxy asked', r.last.done && sum(r.file) === sum(payload) &&
             o.seen.length === 1 && o.seen[0].auth === `Bearer ${TOKEN}` && Object.keys(proxies).every((k) => proxies[k].log.length === 0), tries(r));
@@ -513,6 +513,10 @@ function testGunzipAndHalt(pki) {
     const plain = Buffer.from(JSON.stringify({ ok: true, pad: 'a'.repeat(4096) }));
     const gz = zlib.gzipSync(plain);
     const bomb = zlib.gzipSync(Buffer.alloc(128 << 10, 0x41));
+    let started;
+    let closed;
+    const slowStarted = new Promise((resolve) => { started = resolve; });
+    const slowClosed = new Promise((resolve) => { closed = resolve; });
     const srv = https.createServer({ key: pki.key, cert: pki.cert }, (req, res) => {
         if (req.url === '/gz') {
             res.writeHead(200, { 'Content-Encoding': 'gzip', 'Content-Length': gz.length });
@@ -521,11 +525,14 @@ function testGunzipAndHalt(pki) {
             res.writeHead(200, { 'Content-Encoding': 'gzip', 'Content-Length': bomb.length });
             res.end(bomb);
         } else if (req.url === '/fail') {
-            res.writeHead(404);
-            res.end('nope');
+            slowStarted.then(() => {
+                res.writeHead(404);
+                res.end('nope');
+            });
         } else if (req.url === '/slow') {
+            req.socket.once('close', () => closed(Date.now()));
             res.writeHead(200, { 'Content-Length': 10000 });
-            res.write('partial');
+            res.write('partial', started);
             // intentionally stall until aborted by sibling failure
         }
     });
@@ -538,9 +545,8 @@ function testGunzipAndHalt(pki) {
             headers: { 'User-Agent': 't', 'Accept-Encoding': 'gzip' },
             dest: destGz, maxBytes: 8192, gunzip: true
         })).then((r) => {
-            const last = r.events[r.events.length - 1] || {};
             ok('fetch gunzip: transparently decompresses Content-Encoding: gzip',
-                r.code === 0 && last.done && last.bytes === plain.length && fs.readFileSync(destGz).equals(plain),
+                r.code === 0 && r.last.done && r.last.bytes === plain.length && r.file && r.file.equals(plain),
                 JSON.stringify(r.events));
             return runFetch(Object.assign({}, base, {
                 url: `https://localhost:${port}/bomb`,
@@ -548,22 +554,24 @@ function testGunzipAndHalt(pki) {
                 dest: destBomb, maxBytes: 4096, gunzip: true
             }));
         }).then((r) => {
-            const last = r.events[r.events.length - 1] || {};
             ok('fetch gunzip: rejects response whose decompressed size exceeds maxBytes',
-                r.code !== 0 && last.tooBig === true, JSON.stringify(r.events));
-            const t0 = Date.now();
-            return runFetch(Object.assign({}, base, {
+                r.code !== 0 && r.last.tooBig === true, JSON.stringify(r.events));
+            const start = Date.now();
+            const timeout = setTimeout(() => closed(Infinity), 800);
+            return Promise.all([slowClosed, runFetch(Object.assign({}, base, {
                 headers: { 'User-Agent': 't' },
                 parallel: 2,
                 files: [
                     { url: `https://localhost:${port}/slow`, dest: path.join(T, 'halt-0'), maxBytes: 20000 },
                     { url: `https://localhost:${port}/fail`, dest: path.join(T, 'halt-1'), maxBytes: 20000 }
                 ]
-            })).then((r) => {
+            }))]).then(([end, r]) => {
+                clearTimeout(timeout);
                 const retries = r.events.filter((e) => e.retry);
                 ok('downloadAll halt: aborted sibling emits no retry and exits promptly',
-                    r.code !== 0 && retries.length === 0 && Date.now() - t0 < 800,
-                    `ms=${Date.now() - t0} events=${JSON.stringify(r.events)}`);
+                    r.code === 1 && r.last.error && r.last.file === 1 && r.last.status === 404 &&
+                    retries.length === 0 && r.ms < 800 && end - start < 800,
+                    `ms=${r.ms} closed=${end - start} events=${JSON.stringify(r.events)}`);
             });
         }).then(() => srv.close(), (e) => { srv.close(); throw e; });
     });

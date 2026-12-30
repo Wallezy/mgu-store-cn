@@ -1,6 +1,16 @@
 {
   "robertn_store": [
     {
+      "version": "0.9.68",
+      "changes": [
+        "中文提示依赖问题，引导选择 Cockpit+ 套件。",
+        "油温助手和 DPF 状态可在“全部”中找到。",
+        "改善列表刷新、输入焦点和网络状态显示。"
+      ],
+      "upstreamVersion": "0.9.67",
+      "cnRevision": 1
+    },
+    {
       "version": "0.9.65",
       "changes": [
         "增加商店保护组件，启动时恢复被其他商店替换的国内版工具。"
@@ -147,6 +157,15 @@
     }
   ],
   "mgu-updater": [
+    {
+      "version": "0.8.102",
+      "changes": [
+        "修复回退后的安装记录和写入失败时的恢复。",
+        "改善网络错误分类和更新队列处理。"
+      ],
+      "upstreamVersion": "0.8.101",
+      "cnRevision": 1
+    },
     {
       "version": "0.8.98",
       "changes": [
@@ -305,6 +324,15 @@
   ],
   "mgu-deploy": [
     {
+      "version": "0.8.59",
+      "changes": [
+        "兼容早期车机的 Node 8.9.4。",
+        "显示应用管理器拒绝安装的原因，改善中断恢复。"
+      ],
+      "upstreamVersion": "0.8.58",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.54",
       "changes": [
         "支持批量安装、逐项恢复和断电后的启动恢复。"
@@ -462,6 +490,14 @@
   ],
   "mgu-render": [
     {
+      "version": "0.8.10",
+      "changes": [
+        "改善触控中断恢复和温度调节时的画面显示。"
+      ],
+      "upstreamVersion": "0.8.9",
+      "cnRevision": 1
+    },
+    {
       "version": "0.8.6",
       "changes": [
         "改善 iDrive 7 空视频层遮挡和通知背景显示。"
@@ -605,6 +641,14 @@
   ],
   "mgu-uplink": [
     {
+      "version": "0.7.39",
+      "changes": [
+        "改善无线网络的保存、重新连接和偏好恢复。"
+      ],
+      "upstreamVersion": "0.7.38",
+      "cnRevision": 1
+    },
+    {
       "version": "0.7.35",
       "changes": [
         "等待车载无线网络就绪，减少无线投屏启动时的干扰。"
@@ -707,6 +751,14 @@
   ],
   "app-privacy": [
     {
+      "version": "1.8.5",
+      "changes": [
+        "改善设置保存和应用中断后的恢复。"
+      ],
+      "upstreamVersion": "1.8.4",
+      "cnRevision": 1
+    },
+    {
       "version": "1.8.3",
       "changes": [
         "支持 iDrive 7 在下次启动时应用设置。"
@@ -784,6 +836,14 @@
   ],
   "mgu-store-guard": [
     {
+      "version": "1.0.3",
+      "changes": [
+        "识别配置中的空白字符，恢复前核对压缩包完整性。"
+      ],
+      "upstreamVersion": "1.0.2",
+      "cnRevision": 1
+    },
+    {
       "version": "1.0.2",
       "changes": [
         "更新国内版部署工具和更新器的恢复包。"
@@ -801,6 +861,14 @@
     }
   ],
   "mgu-python": [
+    {
+      "version": "1.0.6",
+      "changes": [
+        "优化运行库打包和下载异常处理。"
+      ],
+      "upstreamVersion": "1.0.5",
+      "cnRevision": 1
+    },
     {
       "version": "1.0.5",
       "changes": [

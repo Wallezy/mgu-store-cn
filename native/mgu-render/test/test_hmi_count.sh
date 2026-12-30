@@ -94,6 +94,7 @@ nsm_down() { run --shutdown; newboot; }
 hmi_crash() { records hmi.service HmiMain3D; nsm_down; }
 # the boot step and, after it, recmgr and crashhandler deleting their records
 boot() { run; clear_records; }
+two_crashes() { hmi_crash; boot; hmi_crash; boot; }
 # the HMI up and healthy: --confirm sees the same run active twice
 healthy() { echo 'active 700 5000000' > "$T/hmi"; (MGU_RENDER_WAIT_S=2 run --confirm); }
 
@@ -214,6 +215,37 @@ newboot
 boot
 ok 'failed: status.json says so again after an install rewrote it' '! mounted && [ "$(field hmi)" = failed ]'
 
+# Even a successful copy after a short read or a failed hash must not reset a failed key.
+cat > "$T/bin/cat" <<EOF
+#!/bin/sh
+if [ "\$1" = LT_State_A4A_WelcomeApp.pbw ]; then printf partial; exit 1; fi
+exec "$(command -v cat)" "\$@"
+EOF
+chmod +x "$T/bin/cat"
+newboot
+boot
+ok 'a template read error preserves a failed key' '! mounted && [ "$(get state)" = failed ]'
+rm "$T/bin/cat"
+cat > "$T/bin/md5sum" <<EOF
+#!/bin/sh
+if [ "\$PWD" = "$ROOT/hmi" ]; then
+	cat >/dev/null
+	if [ -f "$T/short" ]; then echo 1234; exit 0; fi
+	echo 0123456789abcdef0123456789abcdef
+	exit 1
+fi
+exec "$(command -v md5sum)" "\$@"
+EOF
+chmod +x "$T/bin/md5sum"
+newboot
+boot
+ok 'a hash error preserves a failed key' '! mounted && [ "$(get state)" = failed ]'
+touch "$T/short"
+newboot
+boot
+ok 'a short digest preserves a failed key' '! mounted && [ "$(get state)" = failed ]'
+rm "$T/bin/md5sum"
+
 # a new template clears the mark: a regenerated .pbw, then another generator; another mgu-render version does not
 echo 'template 2' > "$ROOT/hmi/LT_State_A4A_WelcomeApp.pbw"
 newboot
@@ -221,10 +253,7 @@ boot
 ok 'a regenerated template (another hash): mounted, counted from 0, status.json cleared' \
 	'mounted && [ "$(get state)" = mounted ] && [ "$(get fails)" = 0 ] && [ "$(field hmi)" = "" ] && [ "$(field problem)" = "" ] &&
 	 grep -q "mounted no more" "$T/log"'
-hmi_crash
-boot
-hmi_crash
-boot
+two_crashes
 ok 'two HMI restarts in a row: marked failed again' '! mounted && [ "$(get state)" = failed ]'
 mkdir -p "$ROOT/versions/2"
 cp -a "$CUR"/. "$ROOT/versions/2/"
@@ -238,10 +267,7 @@ build
 newboot
 boot
 ok 'another generator: mounted, counted from 0' 'mounted && [ "$(get fails)" = 0 ] && [ "$(get state)" = mounted ]'
-hmi_crash
-boot
-hmi_crash
-boot
+two_crashes
 ok 'marked failed again' '! mounted && [ "$(get state)" = failed ]'
 
 # a template marked failed is never mounted
@@ -308,10 +334,7 @@ page_key="$(cat "$ROOT/hmi/stamp") $(md5sum < "$ROOT/hmi/LT_State_A4A_WelcomeApp
 ok 'wide: mounted with the page layout'"'"'s, counted as one' \
 	'mounted && [ -e "$T/run/hmi-widget/LT_State_A4A_StockExchange.pbw" ] && [ "$(get template)" = "$wide_key" ] &&
 	 [ "$(wc -l < "$T/run/hmi-template")" = 2 ]'
-hmi_crash
-boot
-hmi_crash
-boot
+two_crashes
 ok 'wide: two HMI restarts: the page layout'"'"'s mounted alone, counted from 0, the marker names it alone' \
 	'mounted && [ "$(get template)" = "$page_key" ] && [ "$(get fails)" = 0 ] && [ "$(get state)" = mounted ] &&
 	 [ "$(get dropped)" = "$wide_key" ] && [ ! -e "$T/run/hmi-widget/LT_State_A4A_StockExchange.pbw" ] &&
@@ -323,10 +346,7 @@ boot
 ok 'wide: later boots keep the page layout'"'"'s alone' \
 	'mounted && [ "$(get template)" = "$page_key" ] && [ "$(get state)" = mounted ] && [ "$(get fails)" = 0 ] &&
 	 [ ! -e "$T/run/hmi-widget/LT_State_A4A_StockExchange.pbw" ]'
-hmi_crash
-boot
-hmi_crash
-boot
+two_crashes
 ok 'wide: the page layout'"'"'s alone failing too: not mounted, marked failed' \
 	'! mounted && [ "$(get template)" = "$page_key" ] && [ "$(get state)" = failed ] && [ "$(field hmi)" = failed ]'
 echo 'generator 4' > "$CUR/hmi_template.js"
@@ -335,11 +355,10 @@ newboot
 boot
 ok 'wide: another generator: all mounted again, counted from 0' \
 	'mounted && [ -e "$T/run/hmi-widget/LT_State_A4A_StockExchange.pbw" ] && [ "$(get fails)" = 0 ] && [ "$(get state)" = mounted ]'
-rm "$T/wide"
 
 # wide-noback-tall's template with the others: two HMI restarts drop it alone, then the others in turn; the sets
 # dropped for an earlier stamp are forgotten
-touch "$T/wide" "$T/tall"
+touch "$T/tall"
 echo 'generator 5' > "$CUR/hmi_template.js"
 build
 newboot
@@ -353,10 +372,7 @@ WIDE_LINE='wide 0x501 0 88 1920 632 LT_State_A4A_StockExchange.pbw'
 ok 'tall: mounted with the others, counted as one' \
 	'mounted && [ -e "$T/run/hmi-widget/LT_State_A4A_WeatherOverviewPlayer.pbw" ] && [ "$(get template)" = "$all_key" ] &&
 	 [ "$(wc -l < "$T/run/hmi-template")" = 3 ]'
-hmi_crash
-boot
-hmi_crash
-boot
+two_crashes
 ok 'tall: two HMI restarts: the others mounted without it, counted from 0, the marker without its line' \
 	'mounted && [ "$(get template)" = "$wide_key" ] && [ "$(get fails)" = 0 ] && [ "$(get state)" = mounted ] &&
 	 [ "$(get dropped)" = "$all_key" ] && [ ! -e "$T/run/hmi-widget/LT_State_A4A_WeatherOverviewPlayer.pbw" ] &&
@@ -368,10 +384,7 @@ newboot
 boot
 ok 'tall: later boots keep the others without it' \
 	'mounted && [ "$(get template)" = "$wide_key" ] && [ ! -e "$T/run/hmi-widget/LT_State_A4A_WeatherOverviewPlayer.pbw" ]'
-hmi_crash
-boot
-hmi_crash
-boot
+two_crashes
 ok 'tall: the others failing too: the page layout'"'"'s alone, both sets dropped' \
 	'mounted && [ "$(get template)" = "$page_key" ] && [ "$(get fails)" = 0 ] && [ "$(get dropped)" = "$all_key|$wide_key" ] &&
 	 [ ! -e "$T/run/hmi-widget/LT_State_A4A_StockExchange.pbw" ] && [ "$(cat "$T/run/hmi-template")" = "$PAGE_LINE" ] &&

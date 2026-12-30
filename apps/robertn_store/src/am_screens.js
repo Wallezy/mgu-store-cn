@@ -600,22 +600,6 @@ module.exports = {
       "style": "outline"
      },
      "onTap": "event:later"
-    },
-    {
-     "name": "note",
-     "rtype": "gpu",
-     "gpu": "text",
-     "x": 960,
-     "y": 716,
-     "w": 1380,
-     "h": 38,
-     "opts": {
-      "text": "",
-      "size": 30,
-      "font": "label",
-      "align": "center",
-      "color": "dim"
-     }
     }
    ]
   },

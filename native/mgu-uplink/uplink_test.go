@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func writeFile(t *testing.T, path, body string) {
@@ -17,6 +16,17 @@ func writeFile(t *testing.T, path, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestShippedConfig(t *testing.T) {
+	c := defaults()
+	if err := c.read("mgu-uplink.conf", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.validate(); err != nil || !c.USBPhone || c.WiFi || c.Preferred != "" ||
+		c.Settings != "/var/opt/mgu-uplink/mgu-uplink.settings.conf" {
+		t.Fatalf("shipped conf: %+v %v", c, err)
 	}
 }
 
@@ -112,7 +122,10 @@ func TestResolveUIDs(t *testing.T) {
 	c.Apps = []string{"store", "missing", "doom"}
 	c.UIDs = []int{12990, 12207}
 	writeFile(t, c.uidsFile(), "12203=trigger_service\n12205=store\n12207=doom")
-	uids, byApp, missing := resolveUIDs(c)
+	uids, byApp, missing, err := resolveUIDsWith(c, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(uids, []int{12205, 12207, 12990}) ||
 		!reflect.DeepEqual(byApp, map[string]int{"store": 12205, "doom": 12207}) ||
 		!reflect.DeepEqual(missing, []string{"missing"}) {
@@ -190,12 +203,10 @@ func TestWantRules(t *testing.T) {
 }
 
 // fakeNetdev adds /sys/class/net/<name> with its USB interface and device.
-func fakeNetdev(t *testing.T, sys, name, typ, driver, vid, pid string) {
+func fakeNetdev(t *testing.T, sys, name, typ, driver string) {
 	t.Helper()
 	dev := filepath.Join(sys, "devices", name, "1-1")
 	intf := filepath.Join(dev, "1-1:1.0")
-	writeFile(t, filepath.Join(dev, "idVendor"), vid+"\n")
-	writeFile(t, filepath.Join(dev, "idProduct"), pid+"\n")
 	for _, d := range []string{filepath.Join(sys, "bus", "usb"), filepath.Join(sys, "drivers", driver)} {
 		os.MkdirAll(d, 0755)
 	}
@@ -210,18 +221,18 @@ func fakeNetdev(t *testing.T, sys, name, typ, driver, vid, pid string) {
 func TestUSBNetdevs(t *testing.T) {
 	sys := t.TempDir()
 	class := filepath.Join(sys, "class", "net")
-	fakeNetdev(t, sys, "eth2", "1", "ax88179_178a", "0b95", "1790")
-	fakeNetdev(t, sys, "eth1", "1", "asix", "0b95", "772b")
-	fakeNetdev(t, sys, "wlan0", "1", "rndis_host", "1234", "0001")
+	fakeNetdev(t, sys, "eth2", "1", "ax88179_178a")
+	fakeNetdev(t, sys, "eth1", "1", "asix")
+	fakeNetdev(t, sys, "wlan0", "1", "rndis_host")
 	os.MkdirAll(filepath.Join(class, "wlan0", "wireless"), 0755)
-	fakeNetdev(t, sys, "wwan0", "519", "qmi_wwan", "1199", "9071")
-	fakeNetdev(t, sys, "eth3", "1", "unknown_drv", "abcd", "0001")
+	fakeNetdev(t, sys, "wwan0", "519", "qmi_wwan")
+	fakeNetdev(t, sys, "eth3", "1", "unknown_drv")
 	writeFile(t, filepath.Join(class, "eth0", "type"), "1\n") // not USB
 
 	if got := usbNetdevs(class); !reflect.DeepEqual(got, []string{"eth1", "eth2"}) {
 		t.Errorf("any adapter: %v", got)
 	}
-	fakeNetdev(t, sys, Ifname, "1", "asix", "0b95", "7720")
+	fakeNetdev(t, sys, Ifname, "1", "asix")
 	if got := usbNetdevs(class); len(got) == 0 || got[0] != Ifname {
 		t.Errorf("leftover %s not first: %v", Ifname, got)
 	}
@@ -273,22 +284,21 @@ func TestSameLeaseIgnoresOnlyRenewTime(t *testing.T) {
 	l := Lease{Interface: Ifname, IP: "192.168.8.100", Prefix: 24, Router: "192.168.8.1", DNS: []string{"192.168.8.1"}, LeaseSec: 3600, Updated: "2026-11-19T10:00:00Z"}
 	renewed := l
 	renewed.Updated = "2026-11-19T10:30:00Z"
-	if !sameLease(marshalJSON(l), marshalJSON(renewed)) {
+	if !sameAppLease(marshalJSON(l), marshalJSON(renewed), &renewed) {
 		t.Error("a renewal that changes only its time rewrites the apps' files")
 	}
 	moved := renewed
 	moved.DNS = []string{"8.8.8.8"}
-	if sameLease(marshalJSON(l), marshalJSON(moved)) {
+	if sameAppLease(marshalJSON(l), marshalJSON(moved), &moved) {
 		t.Error("new dns servers do not reach the apps")
 	}
-	if sameLease(nil, marshalJSON(l)) {
+	if sameAppLease(nil, marshalJSON(l), &l) {
 		t.Error("an app without the file does not get it")
 	}
 }
 
 func TestEnsureUnitAcceptSingleCall(t *testing.T) {
 	defer func(f func(string, ...string) (string, error)) { runNFT = f }(runNFT)
-	c := defaults()
 
 	// Chain absent: single nft invocation, no error.
 	var calls [][]string
@@ -296,7 +306,7 @@ func TestEnsureUnitAcceptSingleCall(t *testing.T) {
 		calls = append(calls, args)
 		return "", errors.New("No such file or directory")
 	}
-	if err := ensureUnitAccept(c, []string{Ifname}); err != nil {
+	if err := ensureUnitAccept([]string{Ifname}); err != nil {
 		t.Fatalf("chain absent: %v", err)
 	}
 	if len(calls) != 1 {
@@ -309,7 +319,7 @@ func TestEnsureUnitAcceptSingleCall(t *testing.T) {
 		calls = append(calls, args)
 		return "table ip filter {\n\tchain output {\n\t\toifname \"" + Ifname + "\" accept comment \"" + nftComment + "\" # handle 12\n\t}\n}\n", nil
 	}
-	if err := ensureUnitAccept(c, []string{Ifname}); err != nil {
+	if err := ensureUnitAccept([]string{Ifname}); err != nil {
 		t.Fatalf("matching: %v", err)
 	}
 	if len(calls) != 1 {
@@ -318,8 +328,7 @@ func TestEnsureUnitAcceptSingleCall(t *testing.T) {
 }
 
 func TestReconcileFirewallCadence(t *testing.T) {
-	defer func(f func(string, ...string) (string, error), d time.Duration) { runNFT, fwCheckEvery = f, d }(runNFT, fwCheckEvery)
-	fwCheckEvery = 60 * time.Millisecond
+	defer func(f func(string, ...string) (string, error)) { runNFT = f }(runNFT)
 	c := defaults()
 	s := &service{cfg: c, up: newScanUplink(c)}
 
@@ -367,7 +376,7 @@ func TestReconcileFirewallCadence(t *testing.T) {
 
 	// After fwCheckEvery, periodic check verifies table and chain without re-applying.
 	calls = nil
-	time.Sleep(fwCheckEvery + 15*time.Millisecond)
+	s.fwCheckedAt = s.fwCheckedAt.Add(-fwCheckEvery)
 	if err := s.reconcileFirewall(false, false, []int{12205, 12990}); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +387,7 @@ func TestReconcileFirewallCadence(t *testing.T) {
 	// If table disappeared on next periodic check, applyFirewall restores it.
 	calls = nil
 	tablePresent = false
-	time.Sleep(fwCheckEvery + 15*time.Millisecond)
+	s.fwCheckedAt = s.fwCheckedAt.Add(-fwCheckEvery)
 	if err := s.reconcileFirewall(false, false, []int{12205, 12990}); err != nil {
 		t.Fatal(err)
 	}
@@ -388,8 +397,6 @@ func TestReconcileFirewallCadence(t *testing.T) {
 }
 
 func TestReconcileAppStateSkipAndResync(t *testing.T) {
-	defer func(d time.Duration) { appSyncEvery = d }(appSyncEvery)
-	appSyncEvery = 60 * time.Millisecond
 	c := defaults()
 	c.OAPDir, c.RunDir = t.TempDir(), t.TempDir()
 	l := &Lease{Interface: Ifname, IP: "192.168.8.100", Prefix: 24, Router: "192.168.8.1", DNS: []string{"1.1.1.1"}, Updated: "t1"}
@@ -425,7 +432,7 @@ func TestReconcileAppStateSkipAndResync(t *testing.T) {
 
 	// Periodic resync picks up external changes after appSyncEvery.
 	os.Remove(c.leaseFile())
-	time.Sleep(appSyncEvery + 15*time.Millisecond)
+	s.appSyncedAt = s.appSyncedAt.Add(-appSyncEvery)
 	if err := s.reconcileAppState(false, false, byApp); err != nil {
 		t.Fatal(err)
 	}
@@ -436,45 +443,46 @@ func TestReconcileAppStateSkipAndResync(t *testing.T) {
 
 func TestEnsureUnitAcceptDeleteErrorStillInserts(t *testing.T) {
 	defer func(f func(string, ...string) (string, error)) { runNFT = f }(runNFT)
-	c := defaults()
-	var inserts [][]string
+	var changes []string
 	runNFT = func(stdin string, args ...string) (string, error) {
 		if len(args) > 0 && args[0] == "-a" {
 			return "table ip filter {\n\tchain output {\n\t\toifname \"" + Ifname + "\" accept comment \"" + nftComment + "\" # handle 12\n\t}\n}\n", nil
 		}
+		changes = append(changes, strings.Join(args, " "))
 		if len(args) > 0 && args[0] == "delete" {
 			return "", errors.New("stale handle")
 		}
-		if len(args) > 0 && args[0] == "insert" {
-			inserts = append(inserts, args)
-		}
 		return "", nil
 	}
-	if err := ensureUnitAccept(c, []string{Ifname, "wlan0"}); err != nil {
+	if err := ensureUnitAccept([]string{Ifname, "wlan0"}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if len(inserts) != 2 {
-		t.Fatalf("inserts=%v, want 2", inserts)
+	want := []string{
+		"delete rule ip filter output handle 12",
+		`insert rule ip filter output oifname "` + Ifname + `" accept comment "` + nftComment + `"`,
+		`insert rule ip filter output oifname "wlan0" accept comment "` + nftComment + `"`,
+	}
+	if !reflect.DeepEqual(changes, want) {
+		t.Fatalf("changes=%q, want %q", changes, want)
 	}
 }
 
 func TestWiFiSignalHysteresis(t *testing.T) {
 	p := newWiFiProvider(defaults(), "")
-	sig := func(v int) *int { return &v }
-	p.publish(wifiStatus{Enabled: true, Link: "connected", SSID: "Home", Signal: sig(-60)})
-	if got := p.status().Signal; got == nil || *got != -60 {
-		t.Fatalf("initial signal: %v", got)
+	check := func(sample, want int) {
+		t.Helper()
+		p.publish(wifiStatus{Enabled: true, Link: "connected", SSID: "Home", Signal: &sample})
+		got := p.status().Signal
+		if got == nil {
+			t.Fatalf("missing signal after %d dBm", sample)
+		}
+		if *got != want {
+			t.Fatalf("after %d dBm: got %d, want %d", sample, *got, want)
+		}
 	}
-	// +/- 2 dBm jitter within signalRefresh is suppressed.
-	p.publish(wifiStatus{Enabled: true, Link: "connected", SSID: "Home", Signal: sig(-58)})
-	if got := p.status().Signal; got == nil || *got != -60 {
-		t.Fatalf("jitter should be suppressed, got %v", *got)
-	}
-	// >= 3 dBm change publishes immediately.
-	p.publish(wifiStatus{Enabled: true, Link: "connected", SSID: "Home", Signal: sig(-57)})
-	if got := p.status().Signal; got == nil || *got != -57 {
-		t.Fatalf("3 dBm change should publish, got %v", *got)
-	}
+	check(-60, -60)
+	check(-58, -60) // suppress 2 dBm jitter
+	check(-57, -57) // publish a 3 dBm change immediately
 }
 
 func TestPhoneBandRetriesEachTick(t *testing.T) {
@@ -545,7 +553,14 @@ func TestFramerTXBufReuse(t *testing.T) {
 	small := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}
 	// NCM reuse from larger frame to smaller frame preserves zero terminator.
 	buf := buildNTB16Into(nil, 1, big, par)
+	if len(buf) < 28 {
+		t.Fatalf("short NCM block: %x", buf)
+	}
+	copy(buf[24:28], []byte{0xff, 0xff, 0xff, 0xff})
 	buf = buildNTB16Into(buf, 2, small, par)
+	if len(buf) < 28 || string(buf[24:28]) != "\x00\x00\x00\x00" {
+		t.Fatalf("missing NCM terminator: %x", buf)
+	}
 	var got [][]byte
 	if err := parseNTB16(buf, func(f []byte) { got = append(got, append([]byte{}, f...)) }); err != nil {
 		t.Fatalf("parseNTB16: %v", err)
@@ -555,9 +570,12 @@ func TestFramerTXBufReuse(t *testing.T) {
 	}
 	// RNDIS reuse clears trailing pad byte after a larger frame.
 	rbuf := rndisPacketInto(nil, make([]byte, 600), 512)
+	if len(rbuf) <= 512 {
+		t.Fatalf("short RNDIS packet: %x", rbuf)
+	}
 	rbuf[512] = 0xff
 	rbuf = rndisPacketInto(rbuf, make([]byte, 468), 512)
 	if len(rbuf) != 513 || rbuf[512] != 0 {
-		t.Fatalf("rndis reuse pad byte: len=%d pad=%x", len(rbuf), rbuf[512])
+		t.Fatalf("rndis reuse pad byte: len=%d packet=%x", len(rbuf), rbuf)
 	}
 }

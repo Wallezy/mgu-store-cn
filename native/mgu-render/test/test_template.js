@@ -84,13 +84,6 @@ ok('the client names the same widget for each layout', () =>
     Object.keys(t.LAYOUTS).forEach((l) => assert.strictEqual(CLIENT_LAYOUTS[l].widget, t.LAYOUTS[l].widget)));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hmi-template-'));
-const rm = (d) => {
-    for (const f of fs.readdirSync(d)) {
-        const p = path.join(d, f);
-        if (fs.statSync(p).isDirectory()) rm(p); else fs.unlinkSync(p);
-    }
-    fs.rmdirSync(d);
-};
 const fresh = (name) => { const d = path.join(tmp, name); fs.mkdirSync(d); return d; };
 const LINES = ['page 0x500 104 88 1796 632 LT_State_A4A_WelcomeApp.pbw',
     'wide 0x501 0 88 1920 632 LT_State_A4A_StockExchange.pbw',
@@ -102,7 +95,7 @@ try {
     fs.mkdirSync(path.join(stock, 'generated'));
     fs.writeFileSync(path.join(stock, 'a.pbw'), Buffer.alloc(0));   // empty: no definition
     // a stock file defining another widget type
-    const other = Buffer.concat([Buffer.from([0x0a, 4, 0x0a, 2, 0x08, 5])]);
+    const other = Buffer.from([0x0a, 4, 0x0a, 2, 0x08, 5]);
     fs.writeFileSync(path.join(stock, 'generated', 'b.pbw'), other);
 
     let out = fresh('out1');
@@ -184,14 +177,16 @@ try {
     ok('write: a widget file that cannot be read: no wide layout (its name could be there), the page layout\'s', () => {
         assert.deepStrictEqual(r.lines, [LINES[0]]);
         assert.deepStrictEqual(files(out), ['LT_State_A4A_WelcomeApp.pbw', 'layouts']);
-        assert.ok(r.notes.every((n) => n.indexOf('cut.pbw') > 0));
+        assert.strictEqual(r.notes.length, 3);
+        for (const layout of ['wide', 'wide-noback', 'wide-noback-tall']) {
+            assert.ok(r.notes.some((n) => n.startsWith(`no ${layout} layout:`) && n.includes('cut.pbw')), layout);
+        }
     });
     const odd = fresh('odd');
     fs.mkdirSync(path.join(odd, 'folder.pbw'));
     fs.symlinkSync(path.join(odd, 'gone'), path.join(odd, 'dangling.pbw'));
     out = fresh('out9');
     r = t.write(ids(), out, 0x500, [odd]);
-    fs.unlinkSync(path.join(odd, 'dangling.pbw'));   // rm() stats what it removes
     ok('write: a folder or a dangling link named *.pbw: no wide layout, the page layout\'s', () => {
         assert.deepStrictEqual(r.lines, [LINES[0]]);
         assert.deepStrictEqual(files(out), ['LT_State_A4A_WelcomeApp.pbw', 'layouts']);
@@ -200,6 +195,6 @@ try {
     r = t.write(ids(), out, 0x500, [path.join(tmp, 'missing')]);
     ok('write: a widget folder that is not there has nothing defined', () => assert.deepStrictEqual(r.lines, LINES));
 } finally {
-    rm(tmp);
+    fs.rmSync(tmp, { recursive: true });
 }
 console.log(`test_template: ${pass} checks pass`);

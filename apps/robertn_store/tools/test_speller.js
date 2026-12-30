@@ -71,7 +71,6 @@ cases.push((() => {
         assert.strictEqual(f.log.started.startParameters.get(4), 'Add source');
         assert.deepStrictEqual(f.log.unsubscribed, [7]);
         assert.deepStrictEqual(f.log.aborted, []);
-        return 'ok';
     });
 })());
 
@@ -156,8 +155,13 @@ alone.push(clocked(10000, () => {
     return spell(f.app, 'Add source').then(() => assert.fail('resolved'), (err) => assert(/timed out/.test(err.message)));
 }));
 
+// An unresolved promise alone cannot keep Node alive if a timeout is missing.
+process.exitCode = 1;
 Promise.all(cases).then(() => alone.reduce((p, c) => p.then(c), Promise.resolve()))
-    .then(() => console.log(`speller: ${cases.length + alone.length} cases pass`), (err) => {
+    .then(() => {
+        console.log(`speller: ${cases.length + alone.length} cases pass`);
+        process.exitCode = 0;
+    }, (err) => {
         console.error(err);
         process.exit(1);
     });

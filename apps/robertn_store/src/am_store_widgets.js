@@ -10,9 +10,8 @@ const W = require('./am_widgets.js');
 const { t: tr } = require('./i18n.js');
 
 const GREEN = '#35d07f', BLUE = '#3d9bff', AMBER = '#ffb020';
-const C = (t, c, d) => (c ? t[c] || c : d);
-const mid = (cv, s, x, cy, size, c, opts) => cv.text(String(s), x, cy + size * 0.36, size, c, opts);
-const lines = (s) => String(s || '').split('\n').map((l) => l.split(',').map((x) => x.trim())).filter((l) => l[0]);
+const { C, mid } = W;
+const widgetItems = (o) => Array.isArray(o.items) ? o.items : [];
 const pair = (s, d) => { const p = String(s || '').split(',').map((x) => x.trim()).filter(Boolean); return p.length >= 2 ? p : d; };
 const BADGE = { installed: [GREEN, 'check'], update: [BLUE, 'arrowDown'], queued: [AMBER, 'clock'] };
 
@@ -65,12 +64,9 @@ function chip(cv, text, x, y, h, c, dot, right, limit) {
     cv.text(text, tx, y + h / 2 + s * 0.36, s, c);
     return w;
 }
-const chipItems = (items) => (Array.isArray(items) ? items
-    : String(items || '').split(';').map((s) => s.split('|').map((x) => x.trim())).filter((p) => p[0])
-        .map((p) => ({ text: p[0], color: p[1], dot: p[2] === 'dot' })));
 
 function chips(cv, t, b, o) {
-    const items = chipItems(o.items), gap = b.h * 0.25;
+    const items = widgetItems(o), gap = b.h * 0.25;
     if (o.align === 'right') {
         let x = b.x + b.w;
         for (let i = items.length - 1; i >= 0; i--) x -= chip(cv, items[i].text, x, b.y, b.h, C(t, items[i].color, t.text), items[i].dot, true, o.fit && b.w) + gap;
@@ -86,10 +82,8 @@ function appIconEl(cv, t, b, o) {
 }
 
 // ---- app grid: tiles in rows, scrolled by the pixel (o.top: rows scrolled, fractional) -------------------------
-const gridItems = (o) => (Array.isArray(o.items) ? o.items
-    : lines(o.items).map((l, i) => ({ id: `item${i}`, title: l[0], sub: l[1] || '', vicon: l[2] || '', colors: l[3] ? `${l[3]},${l[4] || l[3]}` : '' })));
 function gridView(b, o) {
-    const cols = Math.max(1, o.cols | 0 || 5), th = o.tileH || 274, all = gridItems(o), rows = Math.ceil(all.length / cols);
+    const cols = Math.max(1, o.cols | 0 || 5), th = o.tileH || 274, all = widgetItems(o), rows = Math.ceil(all.length / cols);
     const shown = b.h / th, max = Math.max(0, rows - shown), top = Math.max(0, Math.min(max, +o.top || 0));
     return { cols, th, tw: b.w / cols, all, rows, shown, max, top, first: Math.floor(top), end: Math.min(rows, Math.ceil(top + shown)) };
 }
@@ -135,17 +129,15 @@ function scrollBar(cv, b, shown, rows, top, color) {
 }
 
 // ---- list rows with a picture / vector icon and a control on the right ---------------------------------------
-const rowItems = (o) => (Array.isArray(o.items) ? o.items
-    : lines(o.items).map((l, i) => ({ id: `row${i}`, title: l[0], sub: l[1] || '', right: l[2] || 'chevron', vicon: l[3] || '' })));
 function listView(b, o) {
-    const all = rowItems(o), rh = o.rowH || 120;
+    const all = widgetItems(o), rh = o.rowH || 120;
     const n = b.h / rh, max = Math.max(0, all.length - n), top = Math.max(0, Math.min(max, +o.top || 0));
     // the gap between rows keeps the focus ring (8 px out from a row) off the next one
     const gap = o.checkboxes ? 0 : Math.max(9, Math.round(rh * 0.13));
     return { rh, gap, all, n, max, top, first: Math.floor(top), end: Math.min(all.length, Math.ceil(top + n)) };
 }
-// the right-hand controls of a row ("toggle:on+trash": laid out from the right) -> [{ kind, arg, x, w }]
-const RIGHT_W = { chevron: 60, trash: 80, toggle: 150 };
+// the right-hand controls of a row -> [{ kind, arg, x, w }]
+const RIGHT_W = { chevron: 60, toggle: 150 };
 // (the Store: c scales the controls of a smaller row, o.ctlK)
 function rightBoxes(b, it, cv, c) {
     let x = b.x + b.w;
@@ -211,7 +203,6 @@ function appList(cv, t, b, o) {
         for (const rb of boxes) {
             const re = rb.x + rb.w - 24 * q;                // the control's right edge
             if (rb.kind === 'chevron') W.chevron(cv, re - 28 * q, cy, 22 * q, 'right', 4 * q, t.dim);
-            else if (rb.kind === 'trash') vicon(cv, 'trash', re - 66 * q, cy - 30 * q, 60 * q, t.dim);
             else if (rb.kind === 'toggle') {
                 const on = rb.arg === 'on', tw = 150 * q, th = 76 * q, tx0 = re - tw;
                 cv.roundRect(tx0, cy - th / 2, tw, th, th / 2, on ? GREEN : '#3a4352');
@@ -225,11 +216,9 @@ function appList(cv, t, b, o) {
 }
 
 // ---- side menu with vector icons and count badges ------------------------------------------------------------
-const navItems = (o) => (Array.isArray(o.items) ? o.items
-    : lines(o.items).map((l) => ({ id: l[0].toLowerCase(), label: l[0], vicon: l[1] || '', badge: l[2] || '' })));
 // (the Store: o.labelSize for a narrower menu; the default is the design's)
 function sideNav(cv, t, b, o) {
-    const items = navItems(o), ih = b.h / Math.max(1, items.length), is = Math.min(68, ih * 0.38), ls = o.labelSize || 34;
+    const items = widgetItems(o), ih = b.h / Math.max(1, items.length), is = Math.min(68, ih * 0.38), ls = o.labelSize || 34;
     cv.fillRect(b.x, b.y, b.w, b.h, withAlpha(t.panelBottom, 0.85));
     cv.fillRect(b.x + b.w - 1.5, b.y, 1.5, b.h, t.panelEdge);
     items.forEach((it, i) => {
@@ -353,9 +342,8 @@ const shown = (k, o) => (k.kind === 'go' ? o.go || k.text : o.shift && !k.kind &
 // what a key says: Space, Delete and Shift in the display language (the key itself stays the English name)
 const keyLabel = (s) => ({ Space: tr("Space"), Delete: tr("Delete"), Shift: tr("Shift") })[s] || s;
 function keyboard(cv, t, b, o) {
-    keyBoxes(b, o).forEach((k, i) => {
-        const press = i === o.pressed;
-        const fill = k.kind === 'go' ? [[0, '#5fb4ff'], [1, '#1f5fd0']] : press ? [[0, '#4a5568'], [1, '#3a4352']]
+    keyBoxes(b, o).forEach((k) => {
+        const fill = k.kind === 'go' ? [[0, '#5fb4ff'], [1, '#1f5fd0']]
             : k.kind === 'mod' ? (k.text === 'Shift' && o.shift ? [[0, '#3d4a5e'], [1, '#2e3949']] : [[0, '#232b38'], [1, '#18202b']]) : [[0, '#2a3341'], [1, '#1d2430']];
         cv.card(k.x, k.y, k.w, k.h, 18, fill);
         const label = keyLabel(shown(k, o));
@@ -374,4 +362,4 @@ function sheet(cv, t, b, o) {
 const DRAW = { appIcon: appIconEl, chips, appGrid, appList, sideNav, vbutton, keyboard, sheet };
 
 // (the Store: shown is what a key types, store_frame.js's items)
-module.exports = { DRAW, scrollBar, keyBoxes, shown, gridView, listView, rightBoxes, navItems };
+module.exports = { DRAW, scrollBar, keyBoxes, shown, gridView, listView, rightBoxes, widgetItems };

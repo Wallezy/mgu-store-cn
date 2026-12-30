@@ -385,7 +385,7 @@ func (u *updater) switchMap(item O) {
 	}
 	if err != nil {
 		u.errors[mapApp] = err.Error()
-		u.log("map selection: " + err.Error())
+		logLine("map selection: " + err.Error())
 	}
 	u.refresh(false)
 	u.busy = nil

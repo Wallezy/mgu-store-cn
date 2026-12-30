@@ -56,16 +56,13 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const VERSION = '1.8.3';
+const VERSION = '1.8.5';
 const MARKER_KEY = 'mguLocalOnly';
 const OAP_ROOT = '/var/opt/public/oap/';
 const OVERRIDE_FILE = OAP_ROOT + 'oap_12201/data/local-only-apps.json';
 // MainApp's localPackageSource: the packages it installs from offline.
 const PREINSTALLED_DIR = '/usr/lib/oap-mainapp/preinstalled_apps/';
-const DEFAULT_PATHS = {
-    main: '/usr/lib/oap-mainapp/src/main.js',
-    appmanagement: '/usr/lib/oap-mainapp/src/AppManagement/AppManagement.js'
-};
+const DEFAULT_PATHS = bundlePaths('/usr/lib/oap-mainapp');
 
 const PREDICATE = '__mguLocalOnly';
 const LEGACY_PREDICATE = 'isLocalOnlyApp';
@@ -129,6 +126,17 @@ function helperJs(preinstalledDir) {
 }
 const HELPER_JS = helperJs(PREINSTALLED_DIR);
 
+const LEGACY_PACKAGE_MARKED =
+    'function packageMarked(file){var t,o=0;' +
+    'try{t=require("zlib").gunzipSync(fs.readFileSync(file));' +
+    'while(o+512<=t.length&&t[o]!==0){' +
+    'var name=field(o,100).replace(/^\\.\\//,""),size=parseInt(field(o+124,12).trim(),8)||0;' +
+    'if(name==="package.json"||name==="package/package.json")' +
+    'return JSON.parse(t.toString("utf8",o+512,o+512+size)).' + MARKER_KEY + '===!0;' +
+    'o+=512+Math.ceil(size/512)*512}}catch(e){}return!1;' +
+    'function field(at,len){var s=t.toString("latin1",at,at+len),' +
+    'end=s.indexOf(String.fromCharCode(0));return end<0?s:s.slice(0,end)}}';
+
 // Single-helper predicate shipped by 1.7.6 (for EARLIER_PATCH_SETS).
 function helperJs176(preinstalledDir) {
     return HELPER_DEF + '(function(){' +
@@ -140,15 +148,7 @@ function helperJs176(preinstalledDir) {
         'function cached(file,load){var k=sig(fs.statSync(file)),c=cache[file];' +
         'if(c&&c.k===k)return c.v;var v=load(file);cache[file]={k:k,v:v};return v}' +
         'function readJson(file){return JSON.parse(fs.readFileSync(file,"utf8"))}' +
-        'function packageMarked(file){var t,o=0;' +
-        'try{t=require("zlib").gunzipSync(fs.readFileSync(file));' +
-        'while(o+512<=t.length&&t[o]!==0){' +
-        'var name=field(o,100).replace(/^\\.\\//,""),size=parseInt(field(o+124,12).trim(),8)||0;' +
-        'if(name==="package.json"||name==="package/package.json")' +
-        'return JSON.parse(t.toString("utf8",o+512,o+512+size)).' + MARKER_KEY + '===!0;' +
-        'o+=512+Math.ceil(size/512)*512}}catch(e){}return!1;' +
-        'function field(at,len){var s=t.toString("latin1",at,at+len),' +
-        'end=s.indexOf(String.fromCharCode(0));return end<0?s:s.slice(0,end)}}' +
+        LEGACY_PACKAGE_MARKED +
         'return function(appId){' +
         'try{var listed=cached(ov,function(f){var l=readJson(f);return Array.isArray(l)?l:null});' +
         'if(listed&&listed.indexOf(appId)>=0)return!0}catch(e){delete cache[ov]}' +
@@ -187,15 +187,7 @@ function helperJs175(preinstalledDir) {
         'var m=/^(.+)[@-](\\d+\\..+)\\.tgz$/.exec(file);if(!m||m[1]!==appId)return!1;' +
         'var st=fs.statSync(dir+file),key=file+":"+st.size+":"+st.mtime.getTime();' +
         'if(!(key in read))read[key]=packageMarked(dir+file);return read[key]})}catch(e){return!1}' +
-        'function packageMarked(file){var t,o=0;' +
-        'try{t=require("zlib").gunzipSync(fs.readFileSync(file));' +
-        'while(o+512<=t.length&&t[o]!==0){' +
-        'var name=field(o,100).replace(/^\\.\\//,""),size=parseInt(field(o+124,12).trim(),8)||0;' +
-        'if(name==="package.json"||name==="package/package.json")' +
-        'return JSON.parse(t.toString("utf8",o+512,o+512+size)).' + MARKER_KEY + '===!0;' +
-        'o+=512+Math.ceil(size/512)*512}}catch(e){}return!1;' +
-        'function field(at,len){var s=t.toString("latin1",at,at+len),' +
-        'end=s.indexOf(String.fromCharCode(0));return end<0?s:s.slice(0,end)}}}';
+        LEGACY_PACKAGE_MARKED + '}';
 }
 const HELPER_JS_1_7_5 = helperJs175(PREINSTALLED_DIR);
 
@@ -438,7 +430,7 @@ APPMANAGEMENT_PATCHES.push(certEdit(2));
  * (the per-user storage) are stock. */
 const MAINAPP_DATA_DIR = OAP_ROOT + 'oap_12201/data/';
 const ATOMIC_WRITE_SUFFIX = '.mgu-tmp';
-const ATOMIC_WRITE_JS = '(global.__mguAtomicWrite||(global.__mguAtomicWrite=function(){' +
+const ATOMIC_WRITE_JS_1_8_2 = '(global.__mguAtomicWrite||(global.__mguAtomicWrite=function(){' +
     'var fs=require("fs"),path=require("path"),root=' + JSON.stringify(MAINAPP_DATA_DIR) +
     ',sfx=' + JSON.stringify(ATOMIC_WRITE_SUFFIX) + ',swept=Object.create(null),busy=Object.create(null);' +
     'function sweep(dir,cb){if(swept[dir])return cb();swept[dir]=!0;fs.readdir(dir,function(e,names){' +
@@ -464,9 +456,31 @@ const ATOMIC_WRITE_JS = '(global.__mguAtomicWrite||(global.__mguAtomicWrite=func
     'sweep(dir,function(){if(over)return;try{tmp=file+sfx;busy[tmp]=!0;fs.unlink(tmp,function(){if(over)return;' +
     'fs.open(tmp,"wx",st?st.mode&4095:opts.mode,step(function(f){fd=f;' +
     'st?fs.fstat(fd,step(owned)):write(0)}))})}catch(x){fallback()}})})}catch(x){fallback()}})}}()))';
-const ATOMIC_WRITE_ANCHOR = 'writeFileAsync(absolutePath,data,{';
-const ATOMIC_WRITE_EDIT = edit('atomic-registry-write', null,
-    [ATOMIC_WRITE_ANCHOR, ATOMIC_WRITE_JS + '(writeFileAsync,absolutePath,data,{', 1]);
+// Keep each destination's temporary file exclusive through cleanup and any stock fallback.
+function queueRegistryWrites(write, root) {
+    const pending = new Map();
+    return function (stock, file, data, opts) {
+        const start = () => write(stock, file, data, opts);
+        if (typeof file !== 'string' || file.indexOf(root) !== 0 || !/\.json$/.test(file)) return start();
+        const key = require('path').normalize(file);
+        const previous = pending.get(key);
+        const next = previous ? previous.then(start, start) : start();
+        pending.set(key, next);
+        function done() {
+            if (pending.get(key) === next) pending.delete(key);
+        }
+        next.then(done, done);
+        return next;
+    };
+}
+const ATOMIC_WRITE_JS = '(global.__mguQueuedWrite||(global.__mguQueuedWrite=(' +
+    queueRegistryWrites.toString() + ')(' + ATOMIC_WRITE_JS_1_8_2 + ',' + JSON.stringify(MAINAPP_DATA_DIR) + ')))';
+function atomicWriteEdit(source) {
+    return edit('atomic-registry-write', null,
+        ['writeFileAsync(absolutePath,data,{', source + '(writeFileAsync,absolutePath,data,{', 1]);
+}
+const ATOMIC_WRITE_EDIT = atomicWriteEdit(ATOMIC_WRITE_JS);
+const ATOMIC_WRITE_EDIT_1_8_2 = atomicWriteEdit(ATOMIC_WRITE_JS_1_8_2);
 
 /* AppFolderControl.removeAppPackageFolder removes oap_<uid> as MainApp;
  * when that fails (an app-owned folder MainApp cannot enter), it deletes
@@ -678,21 +692,29 @@ const HELPERS_8_3_2 = [
     'class CorruptAppsHandler{', 'class AppsAutoupdater{', 'class MainApp{', 'class DiagOapProvider{'
 ];
 const HELPERS_APPMGMT = ['class AppManager{', 'class NpmPackageManager{'];
-const MAIN_PATCHES_1_7_6 = v176Set(MAIN_PATCHES, 'class CorruptAppsHandler{', HELPER_JS_1_7_6);
-const APPMANAGEMENT_PATCHES_1_7_6 = v176Set(APPMANAGEMENT_PATCHES, 'class AppManager{', HELPER_JS_1_7_6);
-const MAIN_PATCHES_1_7_5 = legacySet(MAIN_PATCHES, HELPERS_8_3_2, HELPER_JS_1_7_5);
-const APPMANAGEMENT_PATCHES_1_7_5 = legacySet(APPMANAGEMENT_PATCHES, HELPERS_APPMGMT, HELPER_JS_1_7_5);
+
+// MainApp releases sharing AppManagement also share its two sets of historical edits.
+function history17(appmanagement, appAnchors, mainAnchor, helper176, helper175) {
+    const app176 = v176Set(appmanagement, 'class AppManager{', helper176);
+    const app175 = legacySet(appmanagement, appAnchors, helper175);
+    return (main, mainAnchors) => [
+        { version: '1.7.6', main: v176Set(main, mainAnchor, helper176), appmanagement: app176 },
+        { version: '1.7.5', main: legacySet(main, mainAnchors, helper175), appmanagement: app175 }
+    ];
+}
+const history832 = history17(APPMANAGEMENT_PATCHES, HELPERS_APPMGMT, 'class CorruptAppsHandler{',
+    HELPER_JS_1_7_6, HELPER_JS_1_7_5);
+const SETS_1_7 = history832(MAIN_PATCHES, HELPERS_8_3_2);
+const MAIN_PATCHES_1_7_5 = SETS_1_7[1].main;
 const APPMANAGEMENT_PATCHES_1_4_0 = legacySet(APPMANAGEMENT_PATCHES_BASE, HELPERS_APPMGMT, HELPER_JS_1_7_5);
 const MAIN_PATCHES_1_2_2 = MAIN_PATCHES_1_7_5.filter((p) => p[0] !== CRASH_EDITS[1][0]).map((p) => p[0] === CRASH_EDITS[0][0] ?
     ins('Corruption:0});', 'isLocalOnlyApp(appId)||', 'buildAnalyticsService()', 1) : p);
-const EARLIER_PATCH_SETS = [
-    { version: '1.7.6', main: MAIN_PATCHES_1_7_6, appmanagement: APPMANAGEMENT_PATCHES_1_7_6 },
-    { version: '1.7.5', main: MAIN_PATCHES_1_7_5, appmanagement: APPMANAGEMENT_PATCHES_1_7_5 },
+const EARLIER_PATCH_SETS = SETS_1_7.concat([
     { version: '1.4.0', main: MAIN_PATCHES_1_7_5, appmanagement: APPMANAGEMENT_PATCHES_1_4_0 },
     { version: '1.2.2', main: MAIN_PATCHES_1_2_2, appmanagement: APPMANAGEMENT_PATCHES_1_4_0 },
     { version: '1.1.0', main: withHelper(MAIN_PATCHES_1_2_2, HELPER_JS_1_1_0),
         appmanagement: withHelper(APPMANAGEMENT_PATCHES_1_4_0, HELPER_JS_1_1_0) }
-];
+]);
 
 // oap-mainapp 8.1.1 (HU software 16.20.4). It has no platform analytics, no
 // update-availability sweep and no DiagOap provider, so those edits have no
@@ -726,18 +748,9 @@ const MAIN_PATCHES_8_1_1 = [
 const APPMANAGEMENT_PATCHES_8_1_1 = APPMANAGEMENT_PATCHES_BASE.concat([certEdit(1)]);
 const PATCH_SETS_8_1_1 = withFixes({ main: MAIN_PATCHES_8_1_1, appmanagement: APPMANAGEMENT_PATCHES_8_1_1 }, FIX_EDITS);
 const HELPERS_8_1_1 = ['class AppManagementFfProviderImpl{', 'class CorruptAppsHandler{', 'class AppsAutoupdater{', 'class MainApp{'];
-const EARLIER_PATCH_SETS_8_1_1 = [
-    {
-        version: '1.7.6',
-        main: v176Set(MAIN_PATCHES_8_1_1, 'class CorruptAppsHandler{', HELPER_JS_1_7_6),
-        appmanagement: v176Set(APPMANAGEMENT_PATCHES_8_1_1, 'class AppManager{', HELPER_JS_1_7_6)
-    },
-    {
-        version: '1.7.5',
-        main: legacySet(MAIN_PATCHES_8_1_1, HELPERS_8_1_1, HELPER_JS_1_7_5),
-        appmanagement: legacySet(APPMANAGEMENT_PATCHES_8_1_1, HELPERS_APPMGMT, HELPER_JS_1_7_5)
-    }
-];
+const history811 = history17(APPMANAGEMENT_PATCHES_8_1_1, HELPERS_APPMGMT, 'class CorruptAppsHandler{',
+    HELPER_JS_1_7_6, HELPER_JS_1_7_5);
+const EARLIER_PATCH_SETS_8_1_1 = history811(MAIN_PATCHES_8_1_1, HELPERS_8_1_1);
 
 // oap-mainapp 6.5.5. Its main.js and AppManagement.js are bytecode-loader
 // stubs that run main.bundle.js and AppManagement.bundle.js; its bundles
@@ -792,18 +805,7 @@ const MAIN_PATCHES_6_4_8 = [
 const PATCH_SETS_6_4_8 = { main: MAIN_PATCHES_6_4_8.concat([PKG_FOLDER_RETRY_EDIT]), appmanagement: PATCH_SETS_8_1_1.appmanagement };
 const HELPERS_6_4_8 = ['class AppManagementFfProviderImpl{', 'class AppManagementProviderImpl{',
     'class CorruptAppsHandler{', 'class AppsAutoupdater{', 'class MainApp{'];
-const EARLIER_PATCH_SETS_6_4_8 = [
-    {
-        version: '1.7.6',
-        main: v176Set(MAIN_PATCHES_6_4_8, 'class CorruptAppsHandler{', HELPER_JS_1_7_6),
-        appmanagement: EARLIER_PATCH_SETS_8_1_1[0].appmanagement
-    },
-    {
-        version: '1.7.5',
-        main: legacySet(MAIN_PATCHES_6_4_8, HELPERS_6_4_8, HELPER_JS_1_7_5),
-        appmanagement: EARLIER_PATCH_SETS_8_1_1[1].appmanagement
-    }
-];
+const EARLIER_PATCH_SETS_6_4_8 = history811(MAIN_PATCHES_6_4_8, HELPERS_6_4_8);
 
 // oap-mainapp 8.2.10. Its update-availability sweep is
 // AppsAutoupdater._areUpdatesAvailable, which reads the registry as
@@ -816,18 +818,7 @@ const MAIN_PATCHES_8_2_10 = MAIN_PATCHES.map((p) => p[0] === 'this.appRegistry.g
     edit('update-availability-sweep', 'helper:AppsAutoupdater',
         ins('this._appRegistry.getAll()', KEEP_APP, ',app=>{const appId', 1)) : p);
 const PATCH_SETS_8_2_10 = withFixes({ main: MAIN_PATCHES_8_2_10, appmanagement: APPMANAGEMENT_PATCHES }, UPDATE_FIXES);
-const EARLIER_PATCH_SETS_8_2_10 = [
-    {
-        version: '1.7.6',
-        main: v176Set(MAIN_PATCHES_8_2_10, 'class CorruptAppsHandler{', HELPER_JS_1_7_6),
-        appmanagement: APPMANAGEMENT_PATCHES_1_7_6
-    },
-    {
-        version: '1.7.5',
-        main: legacySet(MAIN_PATCHES_8_2_10, HELPERS_8_3_2, HELPER_JS_1_7_5),
-        appmanagement: APPMANAGEMENT_PATCHES_1_7_5
-    }
-];
+const EARLIER_PATCH_SETS_8_2_10 = history832(MAIN_PATCHES_8_2_10, HELPERS_8_3_2);
 
 // oap-mainapp 8.2.0. It has no platform analytics and no
 // AppManagementController sweep; its update-availability sweep is
@@ -852,18 +843,7 @@ const MAIN_PATCHES_8_2_0 = MAIN_PATCHES.filter((p) => ['analytics-install', 'hel
     .map((p) => MAIN_EDITS_8_2_0[EDIT_INFO.get(p).id] || p);
 const PATCH_SETS_8_2_0 = withFixes({ main: MAIN_PATCHES_8_2_0, appmanagement: APPMANAGEMENT_PATCHES }, UPDATE_FIXES);
 const HELPERS_8_2_0 = HELPERS_8_3_2.filter((h) => h !== 'class AppManagementController{');
-const EARLIER_PATCH_SETS_8_2_0 = [
-    {
-        version: '1.7.6',
-        main: v176Set(MAIN_PATCHES_8_2_0, 'class CorruptAppsHandler{', HELPER_JS_1_7_6),
-        appmanagement: APPMANAGEMENT_PATCHES_1_7_6
-    },
-    {
-        version: '1.7.5',
-        main: legacySet(MAIN_PATCHES_8_2_0, HELPERS_8_2_0, HELPER_JS_1_7_5),
-        appmanagement: APPMANAGEMENT_PATCHES_1_7_5
-    }
-];
+const EARLIER_PATCH_SETS_8_2_0 = history832(MAIN_PATCHES_8_2_0, HELPERS_8_2_0);
 
 // MainApp-21 (iDrive 8). Its predicate decides an app MainApp-21 is
 // installing by MainApp-21's own preinstalled_apps; registry, app folders
@@ -981,18 +961,9 @@ const HELPERS_21 = [
     'let AnalyticsAppStartStopEvents=class', 'let AppReleaseNotesControl=class'
 ];
 const HELPERS_APPMGMT_21 = ['class AppManager{'];
-const EARLIER_PATCH_SETS_21 = [
-    {
-        version: '1.7.6',
-        main: v176Set(MAIN_PATCHES_21, 'let CorruptAppsHandler=class', HELPER_JS_21_1_7_6),
-        appmanagement: v176Set(APPMANAGEMENT_PATCHES_21, 'class AppManager{', HELPER_JS_21_1_7_6)
-    },
-    {
-        version: '1.7.5',
-        main: legacySet(MAIN_PATCHES_21, HELPERS_21, HELPER_JS_21_1_7_5),
-        appmanagement: legacySet(APPMANAGEMENT_PATCHES_21, HELPERS_APPMGMT_21, HELPER_JS_21_1_7_5)
-    }
-];
+const history21 = history17(APPMANAGEMENT_PATCHES_21, HELPERS_APPMGMT_21, 'let CorruptAppsHandler=class',
+    HELPER_JS_21_1_7_6, HELPER_JS_21_1_7_5);
+const EARLIER_PATCH_SETS_21 = history21(MAIN_PATCHES_21, HELPERS_21);
 
 // oap-mainapp 9.2.15-pr-867.1, an earlier iDrive 8 release. Its bundles are
 // minified without parentheses around a lone arrow parameter; its crash
@@ -1024,18 +995,7 @@ const PATCH_SETS_21_9_2_15 = {
         edit(EDIT_INFO.get(p).id, EDIT_INFO.get(p).helper, MAIN_EDITS_21_9_2_15[p[0]]) : p)),
     appmanagement: APPMANAGEMENT_PATCHES_21
 };
-const EARLIER_PATCH_SETS_21_9_2_15 = [
-    {
-        version: '1.7.6',
-        main: v176Set(PATCH_SETS_21_9_2_15.main, 'let CorruptAppsHandler=class', HELPER_JS_21_1_7_6),
-        appmanagement: EARLIER_PATCH_SETS_21[0].appmanagement
-    },
-    {
-        version: '1.7.5',
-        main: legacySet(PATCH_SETS_21_9_2_15.main, HELPERS_21, HELPER_JS_21_1_7_5),
-        appmanagement: EARLIER_PATCH_SETS_21[1].appmanagement
-    }
-];
+const EARLIER_PATCH_SETS_21_9_2_15 = history21(PATCH_SETS_21_9_2_15.main, HELPERS_21);
 
 function bundlePaths(root) {
     return { main: root + '/src/main.js', appmanagement: root + '/src/AppManagement/AppManagement.js' };
@@ -1110,27 +1070,6 @@ function count(text, sub) {
     return n;
 }
 
-/* Every non-overlapping occurrence of from, left to right; text itself
- * when there is none. */
-function replaceAll(text, from, to) {
-    let i = text.indexOf(from);
-    if (i < 0) {
-        return text;
-    }
-    const parts = [];
-    let last = 0;
-    for (; i >= 0; i = text.indexOf(from, last)) {
-        parts.push(text.slice(last, i));
-        last = i + from.length;
-    }
-    parts.push(text.slice(last));
-    if (!Buffer.isBuffer(text)) {
-        return parts.join(to);
-    }
-    const sep = Buffer.from(to, 'latin1');
-    return Buffer.concat(parts.reduce((all, part, k) => (k ? all.concat([sep, part]) : [part]), []));
-}
-
 function same(a, b) {
     return a === b || (Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b));
 }
@@ -1188,7 +1127,7 @@ function classify(text, patches) {
 }
 
 /* Applies pairs of [from, to] in a single concat pass when matches are
- * non-overlapping, falling back to sequential replaceAll otherwise. */
+ * non-overlapping. Matches of a single anchor never overlap. */
 function replaceBatch(text, pairs) {
     const edits = [];
     for (let k = 0; k < pairs.length; k += 1) {
@@ -1204,10 +1143,7 @@ function replaceBatch(text, pairs) {
     edits.sort((a, b) => a.start - b.start);
     for (let i = 1; i < edits.length; i += 1) {
         if (edits[i].start < edits[i - 1].end) {
-            pairs.forEach((p) => {
-                text = replaceAll(text, p[0], p[1]);
-            });
-            return text;
+            return pairs.reduce((result, pair) => replaceBatch(result, [pair]), text);
         }
     }
     const isBuf = Buffer.isBuffer(text);
@@ -1228,7 +1164,7 @@ function replaceBatch(text, pairs) {
 }
 
 function applyPatches(text, patches) {
-    return replaceBatch(text, patches.map((p) => [p[0], p[1]]));
+    return replaceBatch(text, patches);
 }
 
 /* Removes exactly this tool's edits, leaving any other change to the file
@@ -1330,6 +1266,21 @@ function refusal(e) {
  * one's (patchedBy) is surveyed without them. */
 function examine(text, kind, sets) {
     const current = sets.current[kind];
+    // 1.8.x fixes are optional, so a released writer can coexist with missing edits.
+    const writer = current.indexOf(ATOMIC_WRITE_EDIT);
+    if (writer >= 0 && text.indexOf(ATOMIC_WRITE_EDIT_1_8_2[1]) >= 0) {
+        const released = current.slice();
+        released[writer] = ATOMIC_WRITE_EDIT_1_8_2;
+        const found = survey(text, released);
+        if (text.indexOf(ATOMIC_WRITE_EDIT[1]) >= 0) {
+            found.problems.push('multiple versions of atomic-registry-write');
+        }
+        found.edits[writer].patch = ATOMIC_WRITE_EDIT;
+        found.edits[writer].carried = false;
+        found.patchedBy = '1.8.2';
+        plan(found.edits);
+        return found;
+    }
     let found = survey(text, current);
     let patchedBy = null;
     if (sets.earlier.length && (found.problems.length || found.edits.some((e) => !e.carried))) {
@@ -1389,18 +1340,21 @@ function fsyncDir(dir) {
 
 /* Writes all of data at position 0 and syncs; a short write continues
  * until every byte is written or the write throws (e.g. ENOSPC). */
-function writeAll(fd, data) {
+function writeAll(fd, data, touched) {
     let done = 0;
     while (done < data.length) {
-        done += fs.writeSync(fd, data, done, data.length - done, done);
+        const n = fs.writeSync(fd, data, done, data.length - done, done);
+        if (!n) throw new Error('write made no progress');
+        if (!done && touched) touched();
+        done += n;
     }
     fs.fsyncSync(fd);
 }
 
-function writeText(file, text) {
+function writeText(file, text, touched) {
     const data = Buffer.isBuffer(text) ? text : Buffer.from(text, 'utf8');
     if (isMountedFile(file)) {
-        writeInPlace(file, data);
+        writeInPlace(file, data, touched);
         return;
     }
     const tmp = file + '.app-privacy.tmp';
@@ -1419,6 +1373,7 @@ function writeText(file, text) {
         }
         fs.renameSync(tmp, file);
         renamed = true;
+        if (touched) touched();
         fsyncDir(path.dirname(file));
     } catch (e) {
         if (!renamed) {
@@ -1428,7 +1383,7 @@ function writeText(file, text) {
                 // no temporary file to remove
             }
             if (e.code === 'EBUSY' && isMountpoint(file)) {
-                writeInPlace(file, data);
+                writeInPlace(file, data, touched);
                 return;
             }
         }
@@ -1439,13 +1394,14 @@ function writeText(file, text) {
 /* Last-resort write for bind-mounted files whose mountpoint cannot be
  * replaced by renameSync. Writes from offset 0 before truncating so an
  * interrupted write never leaves a 0-byte file. */
-function writeInPlace(file, data) {
+function writeInPlace(file, data, touched) {
     const fd = fs.openSync(file, 'r+');
     try {
         const prevSize = fs.fstatSync(fd).size;
-        writeAll(fd, data);
+        writeAll(fd, data, touched);
         if (prevSize > data.length) {
             fs.ftruncateSync(fd, data.length);
+            if (!data.length && touched) touched();
             fs.fsyncSync(fd);
         }
     } finally {
@@ -1455,13 +1411,8 @@ function writeInPlace(file, data) {
 
 const USER_HZ = 100;
 
-/* Whether argv runs MainApp: node with mainJs as its script (the first
- * argument that is not a node option or a module -r preloads), relative
- * to cwd. */
+/* A module preloaded with -r can precede the script in Node's arguments. */
 function runsMainapp(argv, cwd, mainJs) {
-    if (!/(^|\/)node$/.test(argv[0])) {
-        return false;
-    }
     let script;
     for (let i = 1; i < argv.length && script === undefined; i += 1) {
         if (argv[i] === '-r' || argv[i] === '--require') {
@@ -1763,11 +1714,11 @@ function runCommand(command, paths, log, mainapps) {
             remounted = true;
         }
         writes.forEach((j) => {
-            const before = j.state;
-            writeText(j.path, j.target);
+            writeText(j.path, j.target, () => { j.touched = true; });
+        });
+        writes.forEach((j) => {
             j.sha256 = sha256(j.target);
             j.state = command === 'apply' ? 'patched' : 'unpatched';
-            j.before = { state: before, patchedBy: j.patchedBy };
             j.patchedBy = null;
             j.wrote = command;
             result.changed = true;
@@ -1778,19 +1729,23 @@ function runCommand(command, paths, log, mainapps) {
         log('ERROR: ' + e.message);
         result.error = e.message;
         // Both bundles or neither: MainApp and its installer run edits that belong together.
-        writes.filter((j) => j.wrote).forEach((j) => {
+        let rollbackError = false;
+        writes.filter((j) => j.touched).forEach((j) => {
             try {
                 writeText(j.path, j._text);
-                j.sha256 = sha256(j._text);
-                j.state = j.before.state;
-                j.patchedBy = j.before.patchedBy;
-                j.wrote = null;
                 log('  put back ' + j.path);
             } catch (err) {
-                log('ERROR: ' + j.path + ' not put back: ' + err.message);
+                rollbackError = true;
+                log('ERROR: restoring ' + j.path + ': ' + err.message);
             }
         });
-        result.changed = writes.some((j) => j.wrote);
+        if (rollbackError) {
+            // A failed sync can leave either complete version on disk, a short write neither.
+            const actual = runCommand('check', paths, log, mainapps);
+            const changed = actual.result.files.some((f, i) => f.sha256 !== jobs[i].sha256);
+            Object.assign(result, actual.result, { command, changed });
+            return { result, code: 1, digests: actual.digests };
+        }
         return { result: refresh(result, jobs, known), code: 1, digests: digestsOf(jobs) };
     } finally {
         if (remounted) {
@@ -2277,7 +2232,7 @@ module.exports = {
     PREINSTALLED_DIR_21, HELPER_JS_21, PATCH_SETS_21, KNOWN_SHA256_21,
     PATCH_SETS_21_9_2_15, KNOWN_SHA256_21_9_2_15,
     UNITS, unitOf, bundlePathFor, resolveBundlePaths,
-    updateHomes, UPDATE_EDITS, ATOMIC_WRITE_JS, ATOMIC_WRITE_SUFFIX, MAINAPP_DATA_DIR, PKG_FOLDER_RETRY_JS, FIX_EDITS, FIX_EDITS_21,
+    updateHomes, UPDATE_EDITS, ATOMIC_WRITE_JS, ATOMIC_WRITE_EDIT_1_8_2, ATOMIC_WRITE_SUFFIX, MAINAPP_DATA_DIR, PKG_FOLDER_RETRY_JS, FIX_EDITS, FIX_EDITS_21,
     EDIT_INFO, REQUIRED_EDITS, EDIT_TITLES, RECORD_FILE, RECORD_FINGERPRINTS, RECORD_HISTORY, BOOT_STAMP,
     classify, applyPatches, removePatches, writeText, writeInPlace, run, waitsForStart, stampPackage, checkApps, main
 };

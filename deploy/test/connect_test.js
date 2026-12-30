@@ -11,6 +11,8 @@
 const net = require('net');
 const cp = require('child_process');
 const dgram = require('dgram');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const mi = require(path.join(__dirname, '..', 'mgu-install.js'));
 
@@ -96,8 +98,9 @@ async function testOrder() {
     d = fakeNet({ answering: ['169.254.9.9'], ifaces: [EN], gateways: { [EN.address]: '169.254.0.8' }, dids: { [EN.address]: '169.254.1.2' },
         last: '169.254.9.9' });
     u = await mi.findUnit(d);
+    const reported = d.log.indexOf(`banner 169.254.1.2:22 from ${EN.address}`);
     check('find: a reported address without SSH -> the last one, each checked for a banner first',
-        u && u.host === '169.254.9.9' && d.log.indexOf(`banner 169.254.1.2:22 from ${EN.address}`) < d.log.indexOf(`banner 169.254.9.9:22 from ${EN.address}`),
+        u && u.host === '169.254.9.9' && reported >= 0 && reported < d.log.indexOf(`banner 169.254.9.9:22 from ${EN.address}`),
         `${JSON.stringify(u)} ${d.log}`);
 
     const other = { name: 'en9', address: '169.254.77.1' };
@@ -142,32 +145,21 @@ async function testOrder() {
     check('find: no hotspot and no link-local interface -> none', u === null && d.log.join('|') === 'banner 172.16.222.97:22', d.log);
 
     d = fakeNet({});
-    let err = null;
-    await mi.reach(mi.parse(['first-install']), d).catch((e) => {
-        err = e;
-    });
+    const reachError = (net) => mi.reach(mi.parse(['first-install']), net).then(() => null, (err) => err);
+    let err = await reachError(d);
     check('reach: nothing found says what to check', err && err.message.startsWith('no head unit answered SSH. Join the car\'s Wi-Fi hotspot') &&
         /ENET/.test(err.message) && /--host/.test(err.message), err && err.message);
 
     d = fakeNet({ platform: 'linux' });
-    err = null;
-    await mi.reach(mi.parse(['first-install']), d).catch((e) => {
-        err = e;
-    });
+    err = await reachError(d);
     check('reach: on Linux without a link-local interface, says how to give the ENET adapter one',
         err && /nmcli con mod <its connection> ipv4\.method link-local/.test(err.message), err && err.message);
     d = fakeNet({ platform: 'linux', ifaces: [EN, { name: 'eth2', address: '169.254.5.5' }] });
-    err = null;
-    await mi.reach(mi.parse(['first-install']), d).catch((e) => {
-        err = e;
-    });
+    err = await reachError(d);
     check('reach: on Linux with several link-local interfaces, names them and says to unplug the others or give --host',
         err && /en7, eth2: unplug the others, or give --host/.test(err.message) && !/nmcli/.test(err.message), err && err.message);
     d = fakeNet({ platform: 'darwin', ifaces: [EN, { name: 'en9', address: '169.254.5.5' }] });
-    err = null;
-    await mi.reach(mi.parse(['first-install']), d).catch((e) => {
-        err = e;
-    });
+    err = await reachError(d);
     check('reach: elsewhere neither Linux line', err && !/Linux/.test(err.message), err && err.message);
 
     for (const args of [['--host', '10.0.0.9'], ['--port', '2222']]) {
@@ -201,10 +193,7 @@ async function testOrder() {
         u && u.host === '169.254.9.9' && !d.log.some((l) => l.startsWith('banner 0.0.0.0')), `${JSON.stringify(u)} ${d.log}`);
 
     d = fakeNet({ ifaces: [EN], gateways: { [EN.address]: '169.254.0.8' }, dids: { [EN.address]: EN.address }, last: '169.254.9.9' });
-    err = null;
-    await mi.reach(mi.parse(['first-install']), d).catch((e) => {
-        err = e;
-    });
+    err = await reachError(d);
     check('reach: nothing answered names the ENET addresses tried and --host <address>; never the computer\'s own address',
         err && /Tried over ENET: 169\.254\.9\.9\./.test(err.message) && /--host <address>/.test(err.message) &&
         !d.log.some((l) => l.startsWith(`banner ${EN.address}`)), err && err.message);
@@ -232,6 +221,31 @@ function testSplitPath() {
         f.status === 2 && f.stderr.includes('--from "D:\\my store stick"\n'), f.stderr);
     const x = run(['status', 'extra', '--identity', 'k']);
     check('args: another stray argument gets no path hint', x.status === 2 && /status takes no extra\n/.test(x.stderr), x.stderr);
+}
+
+function testMissingSsh() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'install-ssh-'));
+    try {
+        // A terminal triggers the sign-in probe before the status command.
+        const preload = path.join(dir, 'missing-ssh.cjs');
+        fs.writeFileSync(preload, `
+            process.stdin.isTTY = true;
+            const cp = require('child_process');
+            const spawn = cp.spawn;
+            cp.spawn = (_, args, opts) => spawn(require('path').join(__dirname, 'absent'), args, opts);
+        `);
+        const r = cp.spawnSync(process.execPath, ['-r', preload, path.join(__dirname, '..', 'mgu-install.js'), 'status', '--host', '127.0.0.1'],
+            { encoding: 'utf8', env: { ...process.env, MGU_INSTALL_LOG_DIR: dir } });
+        const file = fs.readdirSync(dir).find((name) => name.endsWith('.log'));
+        const entries = file ? fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter((s) => s.startsWith('[ssh')) : [];
+        const diagnostic = 'no ssh command found; install the OpenSSH client';
+        check('ssh: failed sign-in and status spawns each log one diagnostic and no exit',
+            r.status === 1 && r.stderr.includes(diagnostic) && entries.length === 2 &&
+            entries[0] === `[ssh sign-in: ${diagnostic}]` && entries[1].startsWith('[ssh: ') && entries[1].endsWith(`: ${diagnostic}]`),
+            r.stderr + entries.join('\n'));
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 }
 
 function testInterfaces() {
@@ -348,6 +362,7 @@ async function testHsfzNetwork() {
     testFraming();
     testLinkLocalHost();
     testSplitPath();
+    testMissingSsh();
     await testOrder();
     await testBanner();
     await testHsfzNetwork();

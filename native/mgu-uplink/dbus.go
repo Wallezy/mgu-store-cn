@@ -76,23 +76,6 @@ type dbusProp struct {
 // dbusProps is an a{sv} in the order given.
 type dbusProps []dbusProp
 
-// dbusCall calls dest's member on path/iface with string arguments over the
-// system bus, all within timeout. A reply is nil; an error reply is a
-// *dbusErrorReply.
-func dbusCall(timeout time.Duration, dest, path, iface, member string, args ...string) error {
-	c, err := dialBus(timeout)
-	if err != nil {
-		return err
-	}
-	defer c.close()
-	vals := make([]any, len(args))
-	for i, a := range args {
-		vals[i] = a
-	}
-	_, err = c.call(dest, objPath(path), iface, member, strings.Repeat("s", len(args)), vals...)
-	return err
-}
-
 // dbusConn is one connection to the system bus. Each call has the
 // connection's timeout; any error but an error reply leaves it unusable.
 // signal, when set, gets the signals that arrive while a call waits for
@@ -613,6 +596,7 @@ type dbusMsg struct {
 	flags   byte
 	serial  uint32
 	replyTo uint32
+	dest    string
 	path    objPath
 	iface   string
 	member  string
@@ -621,7 +605,7 @@ type dbusMsg struct {
 }
 
 // dbusRead reads one message: its type and serial, the serial it replies
-// to, its path, interface and member, an error's name and the body's
+// to, its destination, path, interface and member, an error's name and the body's
 // values.
 func dbusRead(r io.Reader) (dbusMsg, error) {
 	h := make([]byte, 16)
@@ -667,6 +651,8 @@ func dbusRead(r io.Reader) (dbusMsg, error) {
 			msg.path = x
 		case string:
 			switch code[0] {
+			case dbusFieldDestination:
+				msg.dest = x
 			case dbusFieldErrorName:
 				msg.errName = x
 			case dbusFieldSignature:

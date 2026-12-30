@@ -160,12 +160,8 @@ func (m *usbMux) reader() {
 			}
 			pending = pending[l:]
 		}
-		if len(pending) == 0 {
-			if cap(pending) > 2*muxReadSize {
-				pending = nil
-			} else {
-				pending = pending[:0]
-			}
+		if len(pending) == 0 && cap(pending) > 2*muxReadSize {
+			pending = nil
 		} else if cap(pending) > 2*muxReadSize && len(pending)*2 < cap(pending) {
 			pending = append(make([]byte, 0, len(pending)), pending...)
 		}
@@ -237,8 +233,7 @@ func (m *usbMux) closeConns() {
 // Dial opens a connection to the phone's port.
 func (m *usbMux) Dial(port uint16) (*muxConn, error) {
 	m.mu.Lock()
-	c := &muxConn{m: m, lport: m.nextPort, rport: port, established: make(chan error, 1),
-		closed: make(chan struct{}), wake: make(chan struct{}, 1)}
+	c := &muxConn{m: m, lport: m.nextPort, rport: port, established: make(chan error, 1)}
 	m.nextPort++
 	m.conns[c.lport] = c
 	m.mu.Unlock()
@@ -271,8 +266,6 @@ type muxConn struct {
 	err          error
 	deadline     time.Time
 	established  chan error
-	closed       chan struct{}
-	closeOnce    sync.Once
 	wake         chan struct{}
 }
 
@@ -326,21 +319,27 @@ func (c *muxConn) input(flags byte, payload []byte) {
 	}
 	c.txAck += uint32(len(payload))
 	c.rbuf = append(c.rbuf, payload...)
+	c.wakeReaders()
 	c.mu.Unlock()
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
 	c.sendTCP(tcpACK, nil)
+}
+
+// Wake every pending Read, including one between unlocking and waiting.
+// With c.mu held.
+func (c *muxConn) wakeReaders() {
+	if c.wake != nil {
+		close(c.wake)
+		c.wake = nil
+	}
 }
 
 func (c *muxConn) fail(err error) {
 	c.mu.Lock()
 	if c.err == nil {
 		c.err = err
+		c.wakeReaders()
 	}
 	c.mu.Unlock()
-	c.closeOnce.Do(func() { close(c.closed) })
 	c.settle(err)
 }
 
@@ -358,42 +357,38 @@ func (c *muxConn) Read(b []byte) (int, error) {
 		if len(c.rbuf) > 0 {
 			n := copy(b, c.rbuf)
 			c.rbuf = c.rbuf[n:]
-			if len(c.rbuf) == 0 {
-				if cap(c.rbuf) > muxReadSize {
-					c.rbuf = nil
-				} else {
-					c.rbuf = c.rbuf[:0]
-				}
+			if len(c.rbuf) == 0 && cap(c.rbuf) > muxReadSize {
+				c.rbuf = nil
 			}
 			c.mu.Unlock()
 			return n, nil
 		}
 		err, deadline := c.err, c.deadline
-		c.mu.Unlock()
+		if err == nil && !deadline.IsZero() && !time.Now().Before(deadline) {
+			err = errMuxTimeout
+		}
 		if err != nil {
+			c.mu.Unlock()
 			return 0, err
 		}
+		if c.wake == nil {
+			c.wake = make(chan struct{})
+		}
+		wake := c.wake
+		c.mu.Unlock()
+
 		var t *time.Timer
 		var timeout <-chan time.Time
 		if !deadline.IsZero() {
-			d := time.Until(deadline)
-			if d <= 0 {
-				return 0, errMuxTimeout
-			}
-			t = time.NewTimer(d)
+			t = time.NewTimer(time.Until(deadline))
 			timeout = t.C
 		}
 		select {
-		case <-c.wake:
-		case <-c.closed:
+		case <-wake:
 		case <-timeout:
-			return 0, errMuxTimeout
 		}
-		if t != nil && !t.Stop() {
-			select {
-			case <-t.C:
-			default:
-			}
+		if t != nil {
+			t.Stop()
 		}
 	}
 }
@@ -450,6 +445,7 @@ func (c *muxConn) SetDeadline(t time.Time) error {
 func (c *muxConn) SetReadDeadline(t time.Time) error {
 	c.mu.Lock()
 	c.deadline = t
+	c.wakeReaders()
 	c.mu.Unlock()
 	return nil
 }

@@ -53,7 +53,10 @@ check-target: target
 
 check-vsomeip: target
 	$(DOCKER) build -q --platform linux/amd64 -t $(VSOMEIP_IMAGE) docker/vsomeip >/dev/null
-	$(RUN) --platform linux/amd64 $(VSOMEIP_IMAGE) sh test/test_vsomeip.sh build/target/foreground_gate
+	@set -e; for variant in 2.10.17 2.14.16 3.1.37.1 compat none; do \
+		$(RUN) --platform linux/amd64 --tmpfs /tmp:exec -e VSOMEIP_TEST_CONTAINER=1 $(VSOMEIP_IMAGE) \
+			sh test/test_vsomeip.sh build/target/foreground_gate "$$variant"; \
+	done
 
 # The client the Store ships, for test/test_client.js: an older client against this renderer
 STORE_CLIENT = ../../apps/robertn_store/lib/mgu_render_client.js
@@ -61,7 +64,8 @@ STORE_CLIENT = ../../apps/robertn_store/lib/mgu_render_client.js
 test:
 	$(DOCKER) build -q -t $(TEST_IMAGE) docker/test >/dev/null
 	@mkdir -p build/host
-	if [ -f $(STORE_CLIENT) ]; then cp $(STORE_CLIENT) build/host/store_client.js; fi
+	if [ -f "$(STORE_CLIENT)" ]; then cp "$(STORE_CLIENT)" build/host/store_client.js; \
+	else rm -f build/host/store_client.js; fi
 	$(RUN) $(TEST_IMAGE) make -s in-test OUT=host
 
 $(GEN_DIR)/%-client-protocol.h: protocol/%.xml
@@ -100,7 +104,9 @@ in-test: build/$(OUT)/mgu-render build/$(OUT)/foreground_gate
 	build/$(OUT)/test_gate
 	$(CXX) $(CXXFLAGS) -o build/$(OUT)/test_foreground_gate test/test_foreground_gate.cpp gate/gate_core.cpp
 	build/$(OUT)/test_foreground_gate
+	bash test/test_restore.sh build/$(OUT)
 	node test/test_template.js
+	node test/test_tools.js
 	if [ -f build/$(OUT)/store_client.js ]; then MGU_PUBLISHED_CLIENT=$(CURDIR)/build/$(OUT)/store_client.js node test/test_client.js; \
 	else node test/test_client.js; fi
 	$(CC) $(CFLAGS) -o build/$(OUT)/test_ctlgate test/test_ctlgate.c src/ctlgate.c
@@ -122,6 +128,8 @@ in-test: build/$(OUT)/mgu-render build/$(OUT)/foreground_gate
 	build/$(OUT)/test_unpack
 	$(CC) $(CFLAGS) -o build/$(OUT)/test_video test/test_video.c src/gfx.c src/log.c -lEGL -lGLESv2 -lm -lz
 	LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/$(OUT)/test_video
+	$(CC) $(CFLAGS) -o build/$(OUT)/test_readback test/test_readback.c src/gfx.c src/log.c -lEGL -lGLESv2 -lm -ldl -lz
+	LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/$(OUT)/test_readback
 	$(CC) $(CFLAGS) -o build/$(OUT)/test_glyphs test/test_glyphs.c src/gfx.c src/log.c -lEGL -lGLESv2 -lm -lz
 	LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/$(OUT)/test_glyphs
 	$(CC) $(CFLAGS) -o build/$(OUT)/test_pools test/test_pools.c src/gfx.c src/pools.c src/log.c -lEGL -lGLESv2 -lm -lz
